@@ -104,11 +104,11 @@ func LoadIdentityMapping(name string) (IdentityMapping, error) {
 		return IdentityMapping{}, fmt.Errorf("could not get user for username %s: %w", name, err)
 	}
 
-	subuidRanges, err := lookupSubRangesFile("/etc/subuid", usr)
+	subuidRanges, err := lookupSubRangesFile("/etc/subuid", &usr)
 	if err != nil {
 		return IdentityMapping{}, err
 	}
-	subgidRanges, err := lookupSubRangesFile("/etc/subgid", usr)
+	subgidRanges, err := lookupSubRangesFile("/etc/subgid", &usr)
 	if err != nil {
 		return IdentityMapping{}, err
 	}
@@ -119,7 +119,7 @@ func LoadIdentityMapping(name string) (IdentityMapping, error) {
 	}, nil
 }
 
-func lookupSubRangesFile(path string, usr User) ([]IDMap, error) {
+func lookupSubRangesFile(path string, usr *User) ([]IDMap, error) {
 	uidstr := strconv.Itoa(usr.Uid)
 	rangeList, err := ParseSubIDFileFilter(path, func(sid SubID) bool {
 		return sid.Name == usr.Name || sid.Name == uidstr
@@ -131,7 +131,7 @@ func lookupSubRangesFile(path string, usr User) ([]IDMap, error) {
 		return nil, fmt.Errorf("no subuid ranges found for user %q", usr.Name)
 	}
 
-	idMap := []IDMap{}
+	idMap := make([]IDMap, 0, len(rangeList))
 
 	var containerID int64
 	for _, idrange := range rangeList {
