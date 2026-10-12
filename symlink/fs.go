@@ -31,6 +31,16 @@ import (
 // as a prefix, or else an error is returned. Trying to break out from "root"
 // does not constitute an error, instead resolves the path within "root".
 //
+// On Windows, junctions and other name-surrogate reparse points are evaluated
+// like symbolic links. An error is returned for name surrogates that
+// [os.Readlink] cannot read, such as WSL symbolic links and Windows Container
+// Isolation (WCI) links.
+//
+// On Windows, absolute link targets on any drive letter are resolved within
+// "root", matching how a container sees a single system drive. An error is
+// returned for absolute targets that are not on a drive letter, such as UNC
+// paths and volume GUID paths.
+//
 // Example:
 //
 //	// If "/foo/bar" is a symbolic link to "/outside":
@@ -128,7 +138,11 @@ func evalSymlinksInScope(path, root string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if fi.Mode()&os.ModeSymlink == 0 {
+		link, err := isLink(pFull, fi)
+		if err != nil {
+			return "", err
+		}
+		if !link {
 			b.WriteString(p)
 			b.WriteRune(filepath.Separator)
 			continue
@@ -138,6 +152,10 @@ func evalSymlinksInScope(path, root string) (string, error) {
 		dest, err := os.Readlink(pFull)
 		if err != nil {
 			return "", err
+		}
+		dest, err = scopedLinkTarget(dest)
+		if err != nil {
+			return "", &os.PathError{Op: "resolve link target", Path: pFull, Err: err}
 		}
 		if isAbs(dest) {
 			b.Reset()
@@ -159,6 +177,11 @@ func evalSymlinksInScope(path, root string) (string, error) {
 // directory, unless one of the components is an absolute symbolic link.
 //
 // EvalSymlinks calls [path/filepath.Clean] on the result.
+//
+// On Windows, junctions and other name-surrogate reparse points are evaluated
+// like symbolic links. An error is returned for name surrogates that
+// [os.Readlink] cannot read, such as WSL symbolic links and Windows Container
+// Isolation (WCI) links.
 func EvalSymlinks(path string) (string, error) {
 	return evalSymlinks(path)
 }
