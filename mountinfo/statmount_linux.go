@@ -11,6 +11,9 @@ import (
 	"github.com/moby/sys/mountinfo/internal/sys"
 )
 
+// noStatmount disables the use of statmount (for testing fallback code).
+var noStatmount bool
+
 const (
 	// statmountMask is a set of statmount fields needed to fill in Info.
 	statmountMask = sys.STATMOUNT_SB_BASIC | sys.STATMOUNT_MNT_BASIC |
@@ -33,6 +36,9 @@ const (
 // support statmount, or does not support all the fields needed to fill in
 // Info (which requires Linux 6.13+), or if the syscall is blocked by seccomp.
 func statmount(id uint64) (*Info, error) {
+	if noStatmount {
+		return nil, errors.ErrUnsupported
+	}
 	st, err := sys.Statmount(&sys.MntIdReq{
 		Id:    id,
 		Param: statmountMask | sys.STATMOUNT_SUPPORTED_MASK,
