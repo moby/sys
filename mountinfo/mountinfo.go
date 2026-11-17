@@ -24,6 +24,27 @@ func Mounted(path string) (bool, error) {
 	return mounted(path)
 }
 
+// MountOf returns information about the mount which path belongs to (i.e.
+// the mount containing the file or directory the path refers to, after
+// resolving all symlinks).
+//
+// This is a more efficient and correct alternative to calling GetMounts with
+// ParentsFilter and choosing an entry with the longest mount point. On Linux
+// 6.13+, it uses statx(2) and statmount(2) and avoids reading mountinfo.
+//
+// If several mounts are stacked on the same mount point, MountOf returns
+// the topmost (i.e. visible) one when mount IDs can be obtained using statx.
+// Otherwise, it falls back to path-based matching, which may return an
+// incorrect mount if mounts are stacked or hidden by another mount.
+//
+// If a non-existent path is specified, an appropriate error is returned,
+// which can be checked using errors.Is(err, fs.ErrNotExist).
+//
+// This function is not implemented on Windows.
+func MountOf(path string) (*Info, error) {
+	return mountOf(path)
+}
+
 // Info reveals information about a particular mounted filesystem. This
 // struct is populated from the content in the /proc/<pid>/mountinfo file,
 // or using statmount(2).
@@ -70,12 +91,14 @@ type Info struct {
 	// returned by statmount(2) and statx(2) with STATX_MNT_ID_UNIQUE
 	// (Linux 6.8+). Note that it differs from ID.
 	//
-	// It is 0 when not available (e.g. when Info is parsed from mountinfo).
+	// It is 0 when not available (e.g. on older kernels, or when Info is
+	// obtained from GetMounts).
 	UniqueID uint64
 
 	// ParentUniqueID is a unique identifier of the parent mount (or of
 	// self for the root of this mount namespace's mount tree).
 	//
-	// It is 0 when not available (e.g. when Info is parsed from mountinfo).
+	// It is only set when statmount(2) is used (Linux 6.13+), so it may be
+	// 0 even if UniqueID is set.
 	ParentUniqueID uint64
 }
