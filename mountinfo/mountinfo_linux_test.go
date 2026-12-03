@@ -2,6 +2,7 @@ package mountinfo
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 )
 
@@ -621,14 +622,38 @@ func TestParseMountinfoFilters(t *testing.T) {
 }
 
 func BenchmarkParseMountinfo(b *testing.B) {
-	buf := []byte(fedoraMountinfo + "\n" + ubuntuMountinfo + "\n" + gentooMountinfo)
+	buf := fedoraMountinfo + "\n" + ubuntuMountinfo + "\n" + gentooMountinfo
 
-	for b.Loop() {
-		r := bytes.NewReader(buf)
-		_, err := GetMountsFromReader(r, PrefixFilter("/sys"))
-		if err != nil {
-			b.Fatal(err)
-		}
+	for _, tc := range []struct {
+		name   string
+		input  string
+		filter FilterFunc
+	}{
+		{
+			name:  "all",
+			input: buf,
+		},
+		{
+			name:   "prefix",
+			input:  buf,
+			filter: PrefixFilter("/sys"),
+		},
+		{
+			name:   "single",
+			input:  buf,
+			filter: SingleEntryFilter("/proc"),
+		},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				r := strings.NewReader(tc.input)
+				_, err := GetMountsFromReader(r, tc.filter)
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
 
