@@ -46,9 +46,8 @@ jobs:
       uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
       with:
         version: v2.14
-        # We don't need to run golangci-lint here yet, but
-        # there's no way to avoid it, so run it on one module.
-        working-directory: ./mountinfo
+        # It is run by make lint below, for supported modules only.
+        install-only: true
     - name: Set PACKAGES env
       if: ${{ matrix.go-version == '1.18.x' }}
       run: |
