@@ -489,16 +489,30 @@ func TestParseMountInfo(t *testing.T) {
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := bytes.NewBuffer([]byte(tc.info))
+			r := strings.NewReader(tc.info)
 			infos, err := GetMountsFromReader(r, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if len(infos) != tc.expectedLength {
-				t.Errorf("Expected %d entries, got %d", tc.expectedLength, len(infos))
+				t.Fatalf("expected %d entries, got %d", tc.expectedLength, len(infos))
 			}
-			if tc.mi != nil && *infos[0] != *tc.mi {
-				t.Fatalf("expected %#v, got %#v", tc.mi, infos[0])
+			if tc.mi == nil {
+				return
+			}
+
+			got, want := *infos[0], *tc.mi
+			if got.VFSOptions != want.VFSOptions {
+				t.Errorf("VFSOptions mismatch: expected %.100q (%d bytes), got %.100q (%d bytes)",
+					want.VFSOptions, len(want.VFSOptions),
+					got.VFSOptions, len(got.VFSOptions))
+			}
+
+			// Compare the remaining fields without dumping potentially
+			// large VFSOptions values on failure.
+			got.VFSOptions, want.VFSOptions = "", ""
+			if got != want {
+				t.Errorf("expected %#v, got %#v", want, got)
 			}
 		})
 	}
