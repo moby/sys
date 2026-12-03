@@ -19,6 +19,10 @@ import (
 // that provide fake mountinfo data, or when a source other
 // than /proc/thread-self/mountinfo needs to be read from.
 //
+// The reader is expected to provide mountinfo data in the format
+// produced by the Linux kernel. Numeric fields are assumed to be
+// valid integers; integer conversion errors are ignored.
+//
 // This function is Linux-specific.
 func GetMountsFromReader(r io.Reader, filter FilterFunc) ([]*Info, error) {
 	s := bufio.NewScanner(r)
