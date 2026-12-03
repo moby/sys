@@ -25,9 +25,9 @@ import (
 //
 // This function is Linux-specific.
 func GetMountsFromReader(r io.Reader, filter FilterFunc) ([]*Info, error) {
-	s := bufio.NewScanner(r)
+	reader := bufio.NewReader(r)
 	out := []*Info{}
-	for s.Scan() {
+	for {
 		/*
 		   See http://man7.org/linux/man-pages/man5/proc.5.html
 
@@ -53,7 +53,18 @@ func GetMountsFromReader(r io.Reader, filter FilterFunc) ([]*Info, error) {
 		    * 3 mandatory fields	(9)..(11)
 		*/
 
-		text := s.Text()
+		text, err := reader.ReadString('\n')
+		if err != nil {
+			if err != io.EOF {
+				return nil, err
+			}
+			if text == "" {
+				break
+			}
+		}
+		// Strip line endings, matching bufio.ScanLines behavior.
+		text = strings.TrimSuffix(text, "\n")
+		text = strings.TrimSuffix(text, "\r")
 		fields := strings.Split(text, " ")
 		numFields := len(fields)
 		if numFields < 10 {
@@ -109,9 +120,6 @@ func GetMountsFromReader(r io.Reader, filter FilterFunc) ([]*Info, error) {
 		if stop {
 			break
 		}
-	}
-	if err := s.Err(); err != nil {
-		return nil, err
 	}
 	return out, nil
 }
