@@ -623,8 +623,7 @@ func TestParseMountinfoFilters(t *testing.T) {
 func BenchmarkParseMountinfo(b *testing.B) {
 	buf := []byte(fedoraMountinfo + "\n" + ubuntuMountinfo + "\n" + gentooMountinfo)
 
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		r := bytes.NewReader(buf)
 		_, err := GetMountsFromReader(r, PrefixFilter("/sys"))
 		if err != nil {
@@ -788,11 +787,10 @@ func BenchmarkUnescape(b *testing.B) {
 		"\\\\",
 	}
 
-	b.ResetTimer()
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
-		for x := range testCases {
-			_ = unescape(testCases[x])
+	for b.Loop() {
+		for _, path := range testCases {
+			_ = unescape(path)
 		}
 	}
 }
