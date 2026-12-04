@@ -1,7 +1,10 @@
 package mountinfo
 
 import (
+	"bufio"
 	"bytes"
+	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -424,7 +427,34 @@ const (
 649 94 259:5 /tmp/newline\012tab\011space\040backslash\134quote1'quote2" /tmp/newline\012tab\011space\040backslash\134quote1'quote2" rw,relatime shared:47 - ext4 /dev/nvme0n1p5 rw,seclabel`
 )
 
+var (
+	longMountpoint = "/var/lib/docker/rootfs/overlayfs/" + strings.Repeat("a", 64)
+	longVFSOptions = longOverlayOptions()
+	longMountInfo  = "83 57 0:47 / " + longMountpoint +
+		" rw,relatime shared:22 - overlay overlay " + longVFSOptions + "\n"
+)
+
+// longOverlayOptions returns super-block options for an overlayfs mount with
+// 500 lower directories. Linux 6.8 introduced support for specifying lower
+// directories individually using the fsconfig "lowerdir+" option, allowing
+// mount options to exceed the traditional page-size limit.
+func longOverlayOptions() string {
+	lower := "/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/" + strings.Repeat("a", 64)
+
+	var b strings.Builder
+	b.WriteString("rw")
+	for i := range 500 {
+		_, _ = fmt.Fprintf(&b, ",lowerdir+=%s/%d/fs", lower, 50000+i)
+	}
+	_, _ = fmt.Fprintf(&b, ",upperdir=%s/50500/fs,workdir=%s/50500/work,nouserxattr", lower, lower)
+	return b.String()
+}
+
 func TestParseMountInfo(t *testing.T) {
+	// Make sure the long entry test case exceeds bufio.Scanner's limit.
+	if l := len(longMountInfo); l <= bufio.MaxScanTokenSize {
+		t.Fatalf("longMountInfo is too short: %d bytes", l)
+	}
 	testCases := []struct {
 		name           string
 		info           string
@@ -485,19 +515,51 @@ func TestParseMountInfo(t *testing.T) {
 				VFSOptions: "rw",
 			},
 		},
+		{
+			name:           "overlayfs long entry",
+			info:           longMountInfo,
+			expectedLength: 1,
+			mi: &Info{
+				ID:         83,
+				Parent:     57,
+				Major:      0,
+				Minor:      47,
+				Root:       "/",
+				Mountpoint: longMountpoint,
+				Options:    "rw,relatime",
+				Optional:   "shared:22",
+				FSType:     "overlay",
+				Source:     "overlay",
+				VFSOptions: longVFSOptions,
+			},
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := bytes.NewBuffer([]byte(tc.info))
+			r := strings.NewReader(tc.info)
 			infos, err := GetMountsFromReader(r, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if len(infos) != tc.expectedLength {
-				t.Errorf("Expected %d entries, got %d", tc.expectedLength, len(infos))
+				t.Fatalf("expected %d entries, got %d", tc.expectedLength, len(infos))
 			}
-			if tc.mi != nil && *infos[0] != *tc.mi {
-				t.Fatalf("expected %#v, got %#v", tc.mi, infos[0])
+			if tc.mi == nil {
+				return
+			}
+
+			got, want := *infos[0], *tc.mi
+			if got.VFSOptions != want.VFSOptions {
+				t.Errorf("VFSOptions mismatch: expected %.100q (%d bytes), got %.100q (%d bytes)",
+					want.VFSOptions, len(want.VFSOptions),
+					got.VFSOptions, len(got.VFSOptions))
+			}
+
+			// Compare the remaining fields without dumping potentially
+			// large VFSOptions values on failure.
+			got.VFSOptions, want.VFSOptions = "", ""
+			if got != want {
+				t.Errorf("expected %#v, got %#v", want, got)
 			}
 		})
 	}
@@ -621,15 +683,43 @@ func TestParseMountinfoFilters(t *testing.T) {
 }
 
 func BenchmarkParseMountinfo(b *testing.B) {
-	buf := []byte(fedoraMountinfo + "\n" + ubuntuMountinfo + "\n" + gentooMountinfo)
+	buf := fedoraMountinfo + "\n" + ubuntuMountinfo + "\n" + gentooMountinfo
 
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		r := bytes.NewReader(buf)
-		_, err := GetMountsFromReader(r, PrefixFilter("/sys"))
-		if err != nil {
-			b.Fatal(err)
-		}
+	for _, tc := range []struct {
+		name   string
+		input  string
+		filter FilterFunc
+	}{
+		{
+			name:  "all",
+			input: buf,
+		},
+		{
+			name:   "prefix",
+			input:  buf,
+			filter: PrefixFilter("/sys"),
+		},
+		{
+			name:   "single",
+			input:  buf,
+			filter: SingleEntryFilter("/proc"),
+		},
+		{
+			name:  "long-entry",
+			input: longMountInfo,
+		},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				r := strings.NewReader(tc.input)
+				_, err := GetMountsFromReader(r, tc.filter)
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
 
@@ -790,9 +880,9 @@ func BenchmarkUnescape(b *testing.B) {
 
 	b.ResetTimer()
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
-		for x := range testCases {
-			_ = unescape(testCases[x])
+	for b.Loop() {
+		for _, path := range testCases {
+			_ = unescape(path)
 		}
 	}
 }
