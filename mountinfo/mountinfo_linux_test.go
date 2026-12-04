@@ -880,9 +880,9 @@ func BenchmarkUnescape(b *testing.B) {
 
 	b.ResetTimer()
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
-		for x := range testCases {
-			_ = unescape(testCases[x])
+	for b.Loop() {
+		for _, path := range testCases {
+			_ = unescape(path)
 		}
 	}
 }
