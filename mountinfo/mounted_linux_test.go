@@ -359,7 +359,6 @@ func TestMountedBy(t *testing.T) {
 	}
 
 	for _, tc := range testMounts {
-		tc := tc
 		t.Run(tc.desc, func(t *testing.T) {
 			m := tc.prepare(t)
 

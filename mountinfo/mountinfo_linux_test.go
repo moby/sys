@@ -487,7 +487,6 @@ func TestParseMountInfo(t *testing.T) {
 		},
 	}
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			r := bytes.NewBuffer([]byte(tc.info))
 			infos, err := GetMountsFromReader(r, nil)
@@ -693,7 +692,6 @@ func TestParseMountinfoExtraCases(t *testing.T) {
 	}
 
 	for _, tc := range testcases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			r := bytes.NewBufferString(tc.entry)
 			info, err := GetMountsFromReader(r, nil)
@@ -793,7 +791,7 @@ func BenchmarkUnescape(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		for x := 0; x < len(testCases); x++ {
+		for x := range testCases {
 			_ = unescape(testCases[x])
 		}
 	}

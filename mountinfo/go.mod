@@ -1,5 +1,5 @@
 module github.com/moby/sys/mountinfo
 
-go 1.18
+go 1.24
 
-require golang.org/x/sys v0.1.0
+require golang.org/x/sys v0.20.0
