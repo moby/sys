@@ -1,7 +1,9 @@
 package mountinfo
 
 import (
+	"bufio"
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -425,7 +427,34 @@ const (
 649 94 259:5 /tmp/newline\012tab\011space\040backslash\134quote1'quote2" /tmp/newline\012tab\011space\040backslash\134quote1'quote2" rw,relatime shared:47 - ext4 /dev/nvme0n1p5 rw,seclabel`
 )
 
+var (
+	longMountpoint = "/var/lib/docker/rootfs/overlayfs/" + strings.Repeat("a", 64)
+	longVFSOptions = longOverlayOptions()
+	longMountInfo  = "83 57 0:47 / " + longMountpoint +
+		" rw,relatime shared:22 - overlay overlay " + longVFSOptions + "\n"
+)
+
+// longOverlayOptions returns super-block options for an overlayfs mount with
+// 500 lower directories. Linux 6.8 introduced support for specifying lower
+// directories individually using the fsconfig "lowerdir+" option, allowing
+// mount options to exceed the traditional page-size limit.
+func longOverlayOptions() string {
+	lower := "/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/" + strings.Repeat("a", 64)
+
+	var b strings.Builder
+	b.WriteString("rw")
+	for i := range 500 {
+		_, _ = fmt.Fprintf(&b, ",lowerdir+=%s/%d/fs", lower, 50000+i)
+	}
+	_, _ = fmt.Fprintf(&b, ",upperdir=%s/50500/fs,workdir=%s/50500/work,nouserxattr", lower, lower)
+	return b.String()
+}
+
 func TestParseMountInfo(t *testing.T) {
+	// Make sure the long entry test case exceeds bufio.Scanner's limit.
+	if l := len(longMountInfo); l <= bufio.MaxScanTokenSize {
+		t.Fatalf("longMountInfo is too short: %d bytes", l)
+	}
 	testCases := []struct {
 		name           string
 		info           string
@@ -484,6 +513,24 @@ func TestParseMountInfo(t *testing.T) {
 				FSType:     "sysfs",
 				Source:     "sysfs",
 				VFSOptions: "rw",
+			},
+		},
+		{
+			name:           "overlayfs long entry",
+			info:           longMountInfo,
+			expectedLength: 1,
+			mi: &Info{
+				ID:         83,
+				Parent:     57,
+				Major:      0,
+				Minor:      47,
+				Root:       "/",
+				Mountpoint: longMountpoint,
+				Options:    "rw,relatime",
+				Optional:   "shared:22",
+				FSType:     "overlay",
+				Source:     "overlay",
+				VFSOptions: longVFSOptions,
 			},
 		},
 	}
@@ -656,6 +703,10 @@ func BenchmarkParseMountinfo(b *testing.B) {
 			name:   "single",
 			input:  buf,
 			filter: SingleEntryFilter("/proc"),
+		},
+		{
+			name:  "long-entry",
+			input: longMountInfo,
 		},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
