@@ -100,12 +100,11 @@ func GetMountsFromReader(r io.Reader, filter FilterFunc) ([]*Info, error) {
 		var skip, stop bool
 		if filter != nil {
 			skip, stop = filter(p)
-			if skip {
-				continue
-			}
 		}
 
-		out = append(out, p)
+		if !skip {
+			out = append(out, p)
+		}
 		if stop {
 			break
 		}
