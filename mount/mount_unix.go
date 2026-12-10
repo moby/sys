@@ -3,8 +3,9 @@
 package mount
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 
 	"github.com/moby/sys/mountinfo"
 	"golang.org/x/sys/unix"
@@ -85,8 +86,8 @@ func RecursiveUnmount(target string) error {
 		}
 
 		// Make the deepest mount be first
-		sort.Slice(mounts, func(i, j int) bool {
-			return len(mounts[i].Mountpoint) > len(mounts[j].Mountpoint)
+		slices.SortFunc(mounts, func(a, b *mountinfo.Info) int {
+			return cmp.Compare(len(b.Mountpoint), len(a.Mountpoint))
 		})
 
 		var (
@@ -125,8 +126,7 @@ func RecursiveUnmount(target string) error {
 			continue
 		}
 		if lastErr != nil && suberr != nil {
-			// TODO: switch to %w for suberr once we stop supporting go < 1.20.
-			return fmt.Errorf("%w (possible cause: %s)", lastErr, suberr.Error())
+			return fmt.Errorf("%w (possible cause: %w)", lastErr, suberr)
 		}
 		return lastErr
 	}

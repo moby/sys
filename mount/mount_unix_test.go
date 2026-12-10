@@ -343,7 +343,7 @@ func TestRecursiveUnmountUncovered(t *testing.T) {
 				// The fast path does not unmount a/b uncovered by
 				// unmounting a; the second call does (see the
 				// RecursiveUnmount documentation).
-				for i := 0; i < 2; i++ {
+				for range 2 {
 					if err := RecursiveUnmount(a); err != nil {
 						t.Fatal(err)
 					}
@@ -385,7 +385,6 @@ func TestRecursiveUnmount_SubMountFailsToUnmount(t *testing.T) {
 	// are listed in mountinfo, but since they are unreachable, unmount will fail.
 	toMount := []string{grandChild, child, parent}
 	for _, dir := range toMount {
-		dir := dir
 		if err := Mount("tmpfs", dir, "tmpfs", ""); err != nil {
 			t.Fatal(err)
 		}
