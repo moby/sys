@@ -40,7 +40,7 @@ func Unmount(target string) error {
 
 // RecursiveUnmount unmounts the target and all mounts underneath, starting
 // with the deepest mount first. The argument does not have to be a mount
-// point itself.
+// point itself, and can be a relative path or contain symlinks.
 //
 // If target is a mount point, it is unmounted (together with all the mounts
 // stacked on it, and their submounts) without reading the mount table. In
@@ -80,9 +80,15 @@ func RecursiveUnmount(target string) error {
 	// not be unmounted in the same pass, so repeat as long as there is
 	// progress.
 	for {
-		mounts, err := mountinfo.GetMounts(mountinfo.PrefixFilter(target))
+		mounts, err := mountinfo.Submounts(target)
 		if err != nil {
-			return err
+			// Target can not be resolved (e.g. it does not exist,
+			// or is hidden by another mount), but there still
+			// can be mounts under it, so look it up as is.
+			mounts, err = mountinfo.GetMounts(mountinfo.PrefixFilter(target))
+			if err != nil {
+				return err
+			}
 		}
 
 		// Make the deepest mount be first

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -237,6 +238,79 @@ func TestRecursiveUnmountTooGreedy(t *testing.T) {
 	}
 	if !mounted {
 		t.Fatal("expected dir-other to be mounted, but it's not")
+	}
+}
+
+// TestRecursiveUnmountNotNormalized checks that RecursiveUnmount works when
+// target is not a mount point, and is not an absolute, clean path with all
+// symlinks resolved.
+func TestRecursiveUnmountNotNormalized(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("root required")
+	}
+
+	for _, tc := range []struct {
+		name string
+		// Returns target for RecursiveUnmount; dir is the directory
+		// with submounts.
+		target func(t *testing.T, dir string) string
+	}{
+		{
+			name: "symlink",
+			target: func(t *testing.T, dir string) string {
+				link := dir + "-link"
+				if err := os.Symlink(dir, link); err != nil {
+					t.Fatal(err)
+				}
+				return link
+			},
+		},
+		{
+			name: "relative",
+			target: func(t *testing.T, dir string) string {
+				t.Chdir(path.Dir(dir))
+				return path.Base(dir)
+			},
+		},
+		{
+			name: "not clean",
+			target: func(_ *testing.T, dir string) string {
+				return dir + "/./sub1/..//"
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// t.TempDir may return a path with symlinks (e.g. on macOS
+			// or FreeBSD), while mount points in mount table are real paths.
+			tmp, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := path.Join(tmp, "dir")
+			// Make sure dir itself is not a mount point, or we'll hit
+			// the fast path in RecursiveUnmount.
+			for _, sub := range []string{"sub1", "sub1/subsub", "sub2"} {
+				d := path.Join(dir, sub)
+				if err := os.MkdirAll(d, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := Mount("tmpfs", d, "tmpfs", ""); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = Unmount(d) })
+			}
+
+			if err := RecursiveUnmount(tc.target(t, dir)); err != nil {
+				t.Fatal(err)
+			}
+			mounts, err := mountinfo.GetMounts(mountinfo.PrefixFilter(dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range mounts {
+				t.Errorf("still mounted: %s", m.Mountpoint)
+			}
+		})
 	}
 }
 
