@@ -132,6 +132,76 @@ func TestCreateTemp(t *testing.T) {
 	})
 }
 
+func TestCreateTempPattern(t *testing.T) {
+	tests := []struct {
+		pattern string
+		prefix  string
+		suffix  string
+	}{
+		{pattern: ""},
+		{pattern: "foo-", prefix: "foo-"},
+		{pattern: "foo.txt", prefix: "foo.txt"},
+		{pattern: "foo-*.txt", prefix: "foo-", suffix: ".txt"},
+		{pattern: "foo-*", prefix: "foo-"},
+		{pattern: "*.txt", suffix: ".txt"},
+		{pattern: "*"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.pattern, func(t *testing.T) {
+			dir := t.TempDir()
+			f, err := sequential.CreateTemp(dir, tc.pattern)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = f.Close() }()
+
+			if got := filepath.Dir(f.Name()); got != dir {
+				t.Errorf("expected directory %q, got %q", dir, got)
+			}
+
+			name := filepath.Base(f.Name())
+			if !strings.HasPrefix(name, tc.prefix) {
+				t.Errorf("expected prefix %q in %q", tc.prefix, name)
+			}
+			if !strings.HasSuffix(name, tc.suffix) {
+				t.Errorf("expected suffix %q in %q", tc.suffix, name)
+			}
+			if len(name) <= len(tc.prefix)+len(tc.suffix) {
+				t.Errorf("missing random component in %q", name)
+			}
+		})
+	}
+}
+
+func TestCreateTempInvalidPattern(t *testing.T) {
+	dir := t.TempDir()
+
+	for _, sep := range []byte{'/', '\\'} {
+		if !os.IsPathSeparator(sep) {
+			continue
+		}
+
+		pattern := "foo" + string(sep) + "bar"
+		t.Run(pattern, func(t *testing.T) {
+			f, err := sequential.CreateTemp(dir, pattern)
+			if f != nil {
+				_ = f.Close()
+			}
+			var pathErr *os.PathError
+			if !errors.As(err, &pathErr) {
+				t.Fatalf("expected *os.PathError, got %v", err)
+			}
+			if pathErr.Op != "createtemp" {
+				t.Errorf("unexpected operation: %q", pathErr.Op)
+			}
+			if pathErr.Path != pattern {
+				t.Errorf("unexpected path: %q", pathErr.Path)
+			}
+		})
+	}
+}
+
 func TestOpenNotExist(t *testing.T) {
 	f, err := sequential.Open(filepath.Join(t.TempDir(), "missing"))
 	if f != nil {
