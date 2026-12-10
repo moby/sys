@@ -116,14 +116,13 @@ func TestMountTmpfsOptions(t *testing.T) {
 			}
 			defer ensureUnmount(t, target)
 
-			mounts, err := mountinfo.GetMounts(mountinfo.SingleEntryFilter(target))
+			entry, err := mountinfo.MountOf(target)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(mounts) != 1 {
+			if entry.Mountpoint != target {
 				t.Fatal("Mount point ", target, " not found")
 			}
-			entry := mounts[0]
 			opts := "," + entry.Options + ","
 			if tc.expected != "" && !strings.Contains(opts, ","+tc.expected+",") {
 				t.Fatal("Expected option ", tc.expected, " missing from ", entry.Options)
