@@ -240,6 +240,128 @@ func TestRecursiveUnmountTooGreedy(t *testing.T) {
 	}
 }
 
+func TestRecursiveUnmountStacked(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("root required")
+	}
+
+	for _, tc := range []struct {
+		name string
+		path string // Relative to the directory with stacked mounts.
+	}{
+		{name: "mount point", path: "."},
+		{name: "parent", path: ".."}, // Not a mount point, so the slow path is used.
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := path.Join(t.TempDir(), "dir")
+			subs := []string{"sub1", "sub2", "sub3"}
+			t.Cleanup(func() {
+				// Unless unmount is recursive, the submount of the
+				// visible stacked mount has to be unmounted first.
+				for {
+					for _, sub := range subs {
+						_ = unix.Unmount(path.Join(target, sub), mntDetach)
+					}
+					if unix.Unmount(target, mntDetach) != nil {
+						break
+					}
+				}
+			})
+			// Mount a few tmpfs instances on top of each other, each with a submount.
+			for _, sub := range subs {
+				if err := os.MkdirAll(target, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := Mount("tmpfs", target, "tmpfs", ""); err != nil {
+					t.Fatal(err)
+				}
+				dir := path.Join(target, sub)
+				if err := os.Mkdir(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := Mount("tmpfs", dir, "tmpfs", ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if err := RecursiveUnmount(path.Join(target, tc.path)); err != nil {
+				t.Fatal(err)
+			}
+			mounts, err := mountinfo.GetMounts(mountinfo.PrefixFilter(target))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range mounts {
+				t.Errorf("still mounted: %s (ID %d, parent %d)", m.Mountpoint, m.ID, m.Parent)
+			}
+		})
+	}
+}
+
+func TestRecursiveUnmountUncovered(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("root required")
+	}
+
+	for _, tc := range []struct {
+		name string
+		hasB bool // Whether the overmount has "b" directory.
+		fast bool // Whether to unmount "a" (the fast path) rather than its parent.
+	}{
+		{name: "ENOENT", hasB: false},
+		{name: "EINVAL", hasB: true},
+		{name: "fast path, ENOENT", hasB: false, fast: true},
+		{name: "fast path, EINVAL", hasB: true, fast: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := path.Join(t.TempDir(), "dir") // Not a mount point.
+			a := path.Join(target, "a")
+			b := path.Join(a, "b")
+			t.Cleanup(func() {
+				for _, dir := range []string{a, b} {
+					for unix.Unmount(dir, mntDetach) == nil {
+					}
+				}
+			})
+			// Mount on a/b, then overmount a, hiding a/b.
+			if err := os.MkdirAll(b, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := Mount("tmpfs", b, "tmpfs", ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := Mount("tmpfs", a, "tmpfs", ""); err != nil {
+				t.Fatal(err)
+			}
+			if tc.hasB {
+				if err := os.Mkdir(b, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if tc.fast {
+				// The fast path does not unmount a/b uncovered by
+				// unmounting a; the second call does (see the
+				// RecursiveUnmount documentation).
+				for i := 0; i < 2; i++ {
+					if err := RecursiveUnmount(a); err != nil {
+						t.Fatal(err)
+					}
+				}
+			} else if err := RecursiveUnmount(target); err != nil {
+				t.Fatal(err)
+			}
+			mounts, err := mountinfo.GetMounts(mountinfo.PrefixFilter(target))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range mounts {
+				t.Errorf("still mounted: %s (ID %d, parent %d)", m.Mountpoint, m.ID, m.Parent)
+			}
+		})
+	}
+}
+
 func TestRecursiveUnmount_SubMountFailsToUnmount(t *testing.T) {
 	if os.Getuid() != 0 {
 		t.Skip("root required")
