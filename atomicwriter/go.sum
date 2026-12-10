@@ -1,4 +1,4 @@
-github.com/moby/sys/sequential v0.6.0 h1:qrx7XFUd/5DxtqcoH1h438hF5TmOvzC/lspjy7zgvCU=
-github.com/moby/sys/sequential v0.6.0/go.mod h1:uyv8EUTrca5PnDsdMGXhZe6CCe8U/UiTWd+lL+7b/Ko=
+github.com/moby/sys/sequential v0.8.0 h1:ourskIk8mqe/kufj+VQq8VisLBdbpdY68m8/TdsKWcI=
+github.com/moby/sys/sequential v0.8.0/go.mod h1:4hbhZYf4lYsyJhJH+xbvfaQyl3LgVbnC+EwYMj12UAs=
 golang.org/x/sys v0.1.0 h1:kunALQeHf1/185U1i0GOB/fy1IPRDDpuoOOqRReG57U=
 golang.org/x/sys v0.1.0/go.mod h1:oPkhp1MJrh7nUepCBck5+mAzfO9JrbApNNgaTdGDITg=
