@@ -52,6 +52,28 @@ func mountedByMountinfo(path string) (bool, error) {
 	return len(entries) > 0, nil
 }
 
+// mountAtSlow finds the mount which path is the mount point of, by looking
+// for a mount point which is the same as normalized path. It returns nil
+// if path is not a mount point.
+func mountAtSlow(path string) (*Info, error) {
+	path, err := normalizePath(path)
+	if err != nil {
+		return nil, err
+	}
+	mounts, err := GetMounts(func(m *Info) (skip, stop bool) {
+		return m.Mountpoint != path, false
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(mounts) == 0 {
+		return nil, nil
+	}
+	// Several mounts can be stacked on the same mount point, and the
+	// last one is the topmost one (see the comment in mountOfByParents).
+	return mounts[len(mounts)-1], nil
+}
+
 // mountOfByParentsSlow is like mountOfByParents, but does not require path
 // to be normalized.
 func mountOfByParentsSlow(path string) (*Info, error) {

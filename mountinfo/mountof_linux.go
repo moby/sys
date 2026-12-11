@@ -9,6 +9,21 @@ import (
 )
 
 func mountOf(path string) (*Info, error) {
+	return mountOfStatx(path, false)
+}
+
+func mountAt(path string) (*Info, error) {
+	return mountOfStatx(path, true)
+}
+
+// mountOfStatx implements MountOf and, if at is set, MountAt (i.e. nil is
+// returned if path is not a mount point).
+func mountOfStatx(path string, at bool) (*Info, error) {
+	slow := mountOfByParentsSlow
+	if at {
+		slow = mountAtSlow
+	}
+
 	// Make sure the mount namespace does not change in between the calls.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -22,7 +37,18 @@ func mountOf(path string) (*Info, error) {
 			return nil, &os.PathError{Op: "statx", Path: path, Err: err}
 		}
 		// No statx (or blocked by seccomp).
-		return mountOfByParentsSlow(path)
+		return slow(path)
+	}
+
+	if at {
+		// STATX_ATTR_MOUNT_ROOT requires Linux 5.8+.
+		if st.Attributes_mask&unix.STATX_ATTR_MOUNT_ROOT == 0 {
+			return slow(path)
+		}
+		if st.Attributes&unix.STATX_ATTR_MOUNT_ROOT == 0 {
+			// Not a mount point.
+			return nil, nil
+		}
 	}
 
 	// Fast path: statx + statmount (Linux 6.8+, all Info fields need 6.13+).
@@ -40,7 +66,7 @@ func mountOf(path string) (*Info, error) {
 	}
 
 	// Slowest path.
-	return mountOfByParentsSlow(path)
+	return slow(path)
 }
 
 // mountOfUnique is used when the kernel supports unique mount IDs, but not

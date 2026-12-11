@@ -57,6 +57,10 @@ func mountOf(path string) (*Info, error) {
 	return mountOfByParentsSlow(path)
 }
 
+func mountAt(path string) (*Info, error) {
+	return mountAtSlow(path)
+}
+
 func submounts(path string) ([]*Info, error) {
 	return submountsByPrefixSlow(path)
 }
