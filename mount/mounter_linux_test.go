@@ -3,6 +3,8 @@ package mount
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -98,119 +100,86 @@ func TestMount(t *testing.T) {
 	}
 }
 
-// validateMount checks that mnt has the given options
-func validateMount(t *testing.T, mnt string, opts, optional, vfs string) {
-	info, err := mountinfo.GetMounts(nil)
+// mountOf returns the information about the mount on mnt,
+// failing the test if mnt is not a mount point.
+func mountOf(t *testing.T, mnt string) *mountinfo.Info {
+	t.Helper()
+	mi, err := mountinfo.MountOf(mnt)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if mi.Mountpoint != mnt {
+		t.Fatalf("%q is not a mount point (it belongs to the mount on %q)", mnt, mi.Mountpoint)
+	}
+	return mi
+}
 
-	wantedOpts := make(map[string]struct{})
-	if opts != "" {
-		for _, opt := range strings.Split(opts, ",") {
-			wantedOpts[opt] = struct{}{}
+// validateMount checks that mnt has the given options. The optional argument
+// is either empty, or one of "shared", "master", or "unbindable".
+func validateMount(t *testing.T, mnt string, opts, optional, vfs string) {
+	t.Helper()
+
+	mi := mountOf(t, mnt)
+	// The parent mount is the one which the directory containing mnt
+	// belongs to. A mount may inherit some properties from its parent.
+	p, err := mountinfo.MountOf(filepath.Dir(mnt))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.ID != mi.Parent {
+		t.Fatalf("mount %q: expected parent ID %d, got %d (%q)", mnt, mi.Parent, p.ID, p.Mountpoint)
+	}
+
+	// Validate Options
+	checkOpts(t, "mount option", mi.Options, opts, append(strings.Split(p.Options, ","), "relatime")...)
+
+	// Validate Optional
+	_, shared := mi.PeerGroup()
+	_, pShared := p.PeerGroup()
+	_, slave := mi.Master()
+	_, pSlave := p.Master()
+	for _, f := range []struct {
+		name        string
+		got, parent bool
+	}{
+		{"shared", shared, pShared},
+		{"master", slave, pSlave},
+		{"unbindable", mi.Unbindable(), p.Unbindable()},
+	} {
+		switch want := optional == f.name; {
+		case want && !f.got:
+			t.Errorf("missing optional field %q, found %q", f.name, mi.Optional)
+		case !want && f.got && !f.parent:
+			t.Errorf("unexpected optional field %q, expected %q", f.name, optional)
 		}
 	}
 
-	wantedOptional := make(map[string]struct{})
-	if optional != "" {
-		for _, opt := range strings.Split(optional, ",") {
-			wantedOptional[opt] = struct{}{}
-		}
-	}
-
-	wantedVFS := make(map[string]struct{})
+	// Validate VFS if set
 	if vfs != "" {
-		for _, opt := range strings.Split(vfs, ",") {
-			wantedVFS[opt] = struct{}{}
-		}
+		checkOpts(t, "vfs option", mi.VFSOptions, vfs,
+			"seclabel",           // can be added by selinux
+			"inode64", "inode32", // can be added by kernel 5.9+
+		)
 	}
-
-	mnts := make(map[int]*mountinfo.Info, len(info))
-	for _, mi := range info {
-		mnts[mi.ID] = mi
-	}
-
-	for _, mi := range info {
-		if mi.Mountpoint != mnt {
-			continue
-		}
-
-		// Use parent info as the defaults
-		p := mnts[mi.Parent]
-		pOpts := make(map[string]struct{})
-		if p.Options != "" {
-			for _, opt := range strings.Split(p.Options, ",") {
-				pOpts[clean(opt)] = struct{}{}
-			}
-		}
-		pOptional := make(map[string]struct{})
-		if p.Optional != "" {
-			for _, field := range strings.Split(p.Optional, ",") {
-				pOptional[clean(field)] = struct{}{}
-			}
-		}
-
-		// Validate Options
-		if mi.Options != "" {
-			for _, opt := range strings.Split(mi.Options, ",") {
-				opt = clean(opt)
-				if !has(wantedOpts, opt) && !has(pOpts, opt) && opt != "relatime" {
-					t.Errorf("unexpected mount option %q, expected %q", opt, opts)
-				}
-				delete(wantedOpts, opt)
-			}
-		}
-		for opt := range wantedOpts {
-			t.Errorf("missing mount option %q, found %q", opt, mi.Options)
-		}
-
-		// Validate Optional
-		if mi.Optional != "" {
-			for _, field := range strings.Split(mi.Optional, ",") {
-				field = clean(field)
-				if !has(wantedOptional, field) && !has(pOptional, field) {
-					t.Errorf("unexpected optional field %q, expected %q", field, optional)
-				}
-				delete(wantedOptional, field)
-			}
-		}
-		for field := range wantedOptional {
-			t.Errorf("missing optional field %q, found %q", field, mi.Optional)
-		}
-
-		// Validate VFS if set
-		if vfs != "" {
-			if mi.VFSOptions != "" {
-				for _, opt := range strings.Split(mi.VFSOptions, ",") {
-					opt = clean(opt)
-					if !has(wantedVFS, opt) &&
-						opt != "seclabel" && // can be added by selinux
-						opt != "inode64" && opt != "inode32" { // can be added by kernel 5.9+
-						t.Errorf("unexpected vfs option %q, expected %q", opt, vfs)
-					}
-					delete(wantedVFS, opt)
-				}
-			}
-			for opt := range wantedVFS {
-				t.Errorf("missing vfs option %q, found %q", opt, mi.VFSOptions)
-			}
-		}
-
-		return
-	}
-
-	t.Errorf("failed to find mount %q", mnt)
 }
 
-// clean strips off any value param after the colon
-func clean(v string) string {
-	out, _, _ := strings.Cut(v, ":")
-	return out
-}
+// checkOpts checks that a comma-separated list of options got has all the
+// options from want, and no other options except for those in allowed.
+func checkOpts(t *testing.T, kind, got, want string, allowed ...string) {
+	t.Helper()
 
-// has returns true if key is a member of m
-func has(m map[string]struct{}, key string) bool {
-	_, ok := m[key]
-	return ok
+	split := func(s string) []string {
+		return strings.FieldsFunc(s, func(r rune) bool { return r == ',' })
+	}
+	gotOpts, wantOpts := split(got), split(want)
+	for _, opt := range wantOpts {
+		if !slices.Contains(gotOpts, opt) {
+			t.Errorf("missing %s %q, found %q", kind, opt, got)
+		}
+	}
+	for _, opt := range gotOpts {
+		if !slices.Contains(wantOpts, opt) && !slices.Contains(allowed, opt) {
+			t.Errorf("unexpected %s %q, expected %q", kind, opt, want)
+		}
+	}
 }
