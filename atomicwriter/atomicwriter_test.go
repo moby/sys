@@ -1,4 +1,4 @@
-package atomicwriter
+package atomicwriter_test
 
 import (
 	"bytes"
@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/moby/sys/atomicwriter"
 )
 
 // testMode returns the file-mode to use in tests, accounting for Windows
@@ -82,7 +84,7 @@ func TestNew(t *testing.T) {
 						}
 						origFileCount = 1
 					}
-					writer, err := New(fileName, testMode())
+					writer, err := atomicwriter.New(fileName, testMode())
 					if writer == nil {
 						t.Errorf("Writer is nil")
 					}
@@ -113,7 +115,7 @@ func TestNewInvalid(t *testing.T) {
 	t.Run("missing target dir", func(t *testing.T) {
 		tmpDir := t.TempDir()
 		fileName := filepath.Join(tmpDir, "missing-dir", "test.txt")
-		writer, err := New(fileName, testMode())
+		writer, err := atomicwriter.New(fileName, testMode())
 		if writer != nil {
 			t.Errorf("Should not have created writer")
 		}
@@ -129,7 +131,7 @@ func TestNewInvalid(t *testing.T) {
 			t.Fatalf("Error writing file: %v", err)
 		}
 		fileName := filepath.Join(parentPath, "new-file.txt")
-		writer, err := New(fileName, testMode())
+		writer, err := atomicwriter.New(fileName, testMode())
 		if writer != nil {
 			t.Errorf("Should not have created writer")
 		}
@@ -139,7 +141,7 @@ func TestNewInvalid(t *testing.T) {
 		}
 	})
 	t.Run("empty filename", func(t *testing.T) {
-		writer, err := New("", testMode())
+		writer, err := atomicwriter.New("", testMode())
 		if writer != nil {
 			t.Errorf("Should not have created writer")
 		}
@@ -149,7 +151,7 @@ func TestNewInvalid(t *testing.T) {
 	})
 	t.Run("directory", func(t *testing.T) {
 		tmpDir := t.TempDir()
-		writer, err := New(tmpDir, testMode())
+		writer, err := atomicwriter.New(tmpDir, testMode())
 		if writer != nil {
 			t.Errorf("Should not have created writer")
 		}
@@ -167,7 +169,7 @@ func TestNewInvalid(t *testing.T) {
 		if err := os.Symlink(linkTarget, fileName); err != nil {
 			t.Fatal(err)
 		}
-		writer, err := New(fileName, testMode())
+		writer, err := atomicwriter.New(fileName, testMode())
 		if writer != nil {
 			t.Errorf("Should not have created writer")
 		}
@@ -179,13 +181,13 @@ func TestNewInvalid(t *testing.T) {
 
 func TestWriteFile(t *testing.T) {
 	t.Run("empty filename", func(t *testing.T) {
-		err := WriteFile("", nil, testMode())
+		err := atomicwriter.WriteFile("", nil, testMode())
 		if err == nil || err.Error() != "file name is empty" {
 			t.Errorf("Should produce a 'file name is empty' error, but got %[1]T (%[1]v)", err)
 		}
 	})
 	t.Run("write to directory", func(t *testing.T) {
-		err := WriteFile(t.TempDir(), nil, testMode())
+		err := atomicwriter.WriteFile(t.TempDir(), nil, testMode())
 		if err == nil || err.Error() != "cannot write to a directory" {
 			t.Errorf("Should produce a 'cannot write to a directory' error, but got %[1]T (%[1]v)", err)
 		}
@@ -195,7 +197,7 @@ func TestWriteFile(t *testing.T) {
 		fileName := filepath.Join(tmpDir, "test.txt")
 		fileContent := []byte("file content")
 		fileMode := testMode()
-		if err := WriteFile(fileName, fileContent, fileMode); err != nil {
+		if err := atomicwriter.WriteFile(fileName, fileContent, fileMode); err != nil {
 			t.Fatalf("Error writing to file: %v", err)
 		}
 		assertFile(t, fileName, fileContent, fileMode)
@@ -206,7 +208,7 @@ func TestWriteFile(t *testing.T) {
 		fileName := filepath.Join(tmpDir, "missing-dir", "test.txt")
 		fileContent := []byte("file content")
 		fileMode := testMode()
-		if err := WriteFile(fileName, fileContent, fileMode); !errors.Is(err, os.ErrNotExist) {
+		if err := atomicwriter.WriteFile(fileName, fileContent, fileMode); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("Should produce a 'not found' error, but got %[1]T (%[1]v)", err)
 		}
 		assertFileCount(t, tmpDir, 0)
@@ -226,7 +228,7 @@ func TestWriteFile(t *testing.T) {
 		assertFileCount(t, tmpDir, origFileCount)
 
 		fileName := filepath.Join(tmpDir, "symlinked-file")
-		err := WriteFile(fileName, []byte("new content"), testMode())
+		err := atomicwriter.WriteFile(fileName, []byte("new content"), testMode())
 		if err == nil || err.Error() != "cannot write to a symbolic link directly" {
 			t.Errorf("Should produce a 'cannot write to a symbolic link directly' error, but got %[1]T (%[1]v)", err)
 		}
@@ -253,7 +255,7 @@ func TestWriteFile(t *testing.T) {
 		fileName := filepath.Join(parentDir, "target-file")
 		fileContent := []byte("new content")
 		fileMode := testMode()
-		if err := WriteFile(fileName, fileContent, fileMode); err != nil {
+		if err := atomicwriter.WriteFile(fileName, fileContent, fileMode); err != nil {
 			t.Fatalf("Error writing to file: %v", err)
 		}
 		assertFile(t, fileName, fileContent, fileMode)
@@ -273,7 +275,7 @@ func TestAtomicWriterRename(t *testing.T) {
 			t.Fatalf("Error writing source file: %v", err)
 		}
 
-		if err := atomicwriterRename(srcPath, dstPath); err != nil {
+		if err := atomicwriter.AtomicWriterRename(srcPath, dstPath); err != nil {
 			t.Fatalf("Error renaming file: %v", err)
 		}
 
@@ -295,7 +297,7 @@ func TestAtomicWriterRename(t *testing.T) {
 			t.Fatalf("Error writing destination file: %v", err)
 		}
 
-		if err := atomicwriterRename(srcPath, dstPath); err != nil {
+		if err := atomicwriter.AtomicWriterRename(srcPath, dstPath); err != nil {
 			t.Fatalf("Error renaming file: %v", err)
 		}
 
@@ -309,7 +311,7 @@ func TestAtomicWriterRename(t *testing.T) {
 		srcPath := filepath.Join(tmpDir, "missing.txt")
 		dstPath := filepath.Join(tmpDir, "dst.txt")
 
-		err := atomicwriterRename(srcPath, dstPath)
+		err := atomicwriter.AtomicWriterRename(srcPath, dstPath)
 		if !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("Should produce a 'not found' error, but got %[1]T (%[1]v)", err)
 		}
@@ -327,7 +329,7 @@ func TestWriteSetCommit(t *testing.T) {
 	}
 
 	targetDir := filepath.Join(tmpDir, "target")
-	ws, err := NewWriteSet(filepath.Join(tmpDir, "tmp"))
+	ws, err := atomicwriter.NewWriteSet(filepath.Join(tmpDir, "tmp"))
 	if err != nil {
 		t.Fatalf("Error creating atomic write set: %s", err)
 	}
@@ -358,7 +360,7 @@ func TestWriteSetCancel(t *testing.T) {
 		t.Fatalf("Error creating tmp directory: %s", err)
 	}
 
-	ws, err := NewWriteSet(filepath.Join(tmpDir, "tmp"))
+	ws, err := atomicwriter.NewWriteSet(filepath.Join(tmpDir, "tmp"))
 	if err != nil {
 		t.Fatalf("Error creating atomic write set: %s", err)
 	}

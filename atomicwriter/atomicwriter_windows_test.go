@@ -1,4 +1,4 @@
-package atomicwriter
+package atomicwriter_test
 
 import (
 	"errors"
@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/moby/sys/atomicwriter"
 	"golang.org/x/sys/windows"
 )
 
@@ -64,7 +65,7 @@ func TestWriteFileWithOpenDestination(t *testing.T) {
 			if err := os.WriteFile(name, []byte("old"), testMode()); err != nil {
 				t.Fatal(err)
 			}
-			path, err := windows.UTF16PtrFromString(extendedPath(name))
+			path, err := windows.UTF16PtrFromString(atomicwriter.ExtendedPath(name))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -75,7 +76,7 @@ func TestWriteFileWithOpenDestination(t *testing.T) {
 			reader := os.NewFile(uintptr(h), name)
 			defer reader.Close()
 
-			err = WriteFile(name+tc.suffix, []byte("new"), testMode())
+			err = atomicwriter.WriteFile(name+tc.suffix, []byte("new"), testMode())
 			var pathErr *os.PathError
 			if tc.longPath && errors.As(err, &pathErr) && pathErr.Op == "open" && errors.Is(pathErr, windows.ERROR_FILENAME_EXCED_RANGE) {
 				t.Skipf("cannot create a temporary file beyond MAX_PATH: %v", err)
@@ -113,7 +114,7 @@ func TestNTPath(t *testing.T) {
 		`\\?\UNC\host\share\file`: `\??\UNC\host\share\file`,
 		`\\.\C:\dir\file`:         `\??\C:\dir\file`,
 	} {
-		if got := ntPath(path); got != want {
+		if got := atomicwriter.NTPath(path); got != want {
 			t.Errorf("ntPath(%q) = %q, want %q", path, got, want)
 		}
 	}
@@ -127,7 +128,7 @@ func TestExtendedPath(t *testing.T) {
 		`\\?\UNC\host\share\file`: `\\?\UNC\host\share\file`,
 		`\\.\C:\dir\file`:         `\\.\C:\dir\file`,
 	} {
-		if got := extendedPath(path); got != want {
+		if got := atomicwriter.ExtendedPath(path); got != want {
 			t.Errorf("extendedPath(%q) = %q, want %q", path, got, want)
 		}
 	}
