@@ -365,7 +365,7 @@ func GetExecUser(userSpec string, defaults *ExecUser, passwd, group io.Reader) (
 			// Default to current state of the user.
 			return u.Uid == user.Uid
 		}
-		return userArg.matches(u)
+		return userArg.matches(&u)
 	})
 
 	// If we can't find the user, we have to bail.
