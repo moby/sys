@@ -1,4 +1,4 @@
-package user
+package user_test
 
 import (
 	"bytes"
@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/moby/sys/user"
 )
 
 func TestParseLine(t *testing.T) {
@@ -22,56 +24,56 @@ func TestParseLine(t *testing.T) {
 		d, e int
 	)
 
-	if !parseLine([]byte(""), &a, &b) {
+	if !user.ParseLine([]byte(""), &a, &b) {
 		t.Fatal("unexpected malformed record")
 	}
 	if a != "" || b != "" {
 		t.Fatalf("a and b should be empty ('%v', '%v')", a, b)
 	}
 
-	if !parseLine([]byte("a"), &a, &b) {
+	if !user.ParseLine([]byte("a"), &a, &b) {
 		t.Fatal("unexpected malformed record")
 	}
 	if a != "a" || b != "" {
 		t.Fatalf("a should be 'a' and b should be empty ('%v', '%v')", a, b)
 	}
 
-	if !parseLine([]byte("bad boys:corny cows"), &a, &b) {
+	if !user.ParseLine([]byte("bad boys:corny cows"), &a, &b) {
 		t.Fatal("unexpected malformed record")
 	}
 	if a != "bad boys" || b != "corny cows" {
 		t.Fatalf("a should be 'bad boys' and b should be 'corny cows' ('%v', '%v')", a, b)
 	}
 
-	if !parseLine([]byte(""), &c) {
+	if !user.ParseLine([]byte(""), &c) {
 		t.Fatal("unexpected malformed record")
 	}
 	if len(c) != 0 {
 		t.Fatalf("c should be empty (%#v)", c)
 	}
 
-	if !parseLine([]byte("d,e,f:g:h:i,j,k"), &c, &a, &b, &c) {
+	if !user.ParseLine([]byte("d,e,f:g:h:i,j,k"), &c, &a, &b, &c) {
 		t.Fatal("unexpected malformed record")
 	}
 	if a != "g" || b != "h" || len(c) != 3 || c[0] != "i" || c[1] != "j" || c[2] != "k" {
 		t.Fatalf("a should be 'g', b should be 'h', and c should be ['i','j','k'] ('%v', '%v', '%#v')", a, b, c)
 	}
 
-	if !parseLine([]byte("::::::::::"), &a, &b, &c) {
+	if !user.ParseLine([]byte("::::::::::"), &a, &b, &c) {
 		t.Fatal("unexpected malformed record")
 	}
 	if a != "" || b != "" || len(c) != 0 {
 		t.Fatalf("a, b, and c should all be empty ('%v', '%v', '%#v')", a, b, c)
 	}
 
-	if parseLine([]byte("not a number"), &d) {
+	if user.ParseLine([]byte("not a number"), &d) {
 		t.Fatal("expected malformed record")
 	}
 	if d != 0 {
 		t.Fatalf("d should be 0 (%v)", d)
 	}
 
-	if !parseLine([]byte("b:12:c"), &a, &d, &b) {
+	if !user.ParseLine([]byte("b:12:c"), &a, &d, &b) {
 		t.Fatal("unexpected malformed record")
 	}
 	if a != "b" || b != "c" || d != 12 {
@@ -79,7 +81,7 @@ func TestParseLine(t *testing.T) {
 	}
 
 	// partial line, missing numeric value
-	if parseLine([]byte("a:b:3"), &a, &b, &d, &e) {
+	if user.ParseLine([]byte("a:b:3"), &a, &b, &d, &e) {
 		t.Fatal("expected malformed record")
 	}
 	if a != "a" || b != "b" || d != 3 || e != 0 {
@@ -88,7 +90,7 @@ func TestParseLine(t *testing.T) {
 }
 
 func TestParsePasswdFilter(t *testing.T) {
-	users, err := ParsePasswdFilter(strings.NewReader(`
+	users, err := user.ParsePasswdFilter(strings.NewReader(`
 root:x:0:0:root:/root:/bin/bash
 adm:x:3:4:adm:/var/adm:/bin/false
 :x:0:0:::
@@ -107,7 +109,7 @@ this is just some garbage data
 		t.Fatal(err)
 	}
 
-	expected := []User{
+	expected := []user.User{
 		{
 			Name:  "root",
 			Pass:  "x",
@@ -161,12 +163,12 @@ func TestParsePasswdFileCapsReads(t *testing.T) {
 		},
 		{
 			name:     "beyond ends exactly at cap, is parsed",
-			padBytes: maxUserFileBytes - len(beyond),
+			padBytes: user.MaxUserFileBytes - len(beyond),
 			expUIDs:  []int{42},
 		},
 		{
 			name:     "pad past cap, read errors out",
-			padBytes: maxUserFileBytes,
+			padBytes: user.MaxUserFileBytes,
 			expErr:   "file exceeds",
 		},
 	} {
@@ -185,7 +187,7 @@ func TestParsePasswdFileCapsReads(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			users, err := ParsePasswdFile(fileName)
+			users, err := user.ParsePasswdFile(fileName)
 			if tc.expErr != "" {
 				if err == nil {
 					t.Fatal("expected error")
@@ -221,12 +223,12 @@ func TestParsePasswdFileOpenErrors(t *testing.T) {
 		{
 			doc:      "directory",
 			fileName: tmpDir,
-			expError: errNotRegularFile,
+			expError: user.ErrNotRegularFile,
 		},
 		{
 			doc:      "device",
 			fileName: "/dev/zero",
-			expError: errNotRegularFile,
+			expError: user.ErrNotRegularFile,
 		},
 		{
 			doc:      "not found",
@@ -240,7 +242,7 @@ func TestParsePasswdFileOpenErrors(t *testing.T) {
 				t.Skip("depends on /dev/zero")
 			}
 
-			_, err := ParsePasswdFile(tc.fileName)
+			_, err := user.ParsePasswdFile(tc.fileName)
 			if !errors.Is(err, tc.expError) {
 				t.Fatalf("expected error %v, got %v", tc.expError, err)
 			}
@@ -259,14 +261,14 @@ func TestParsePasswdFilterDevZero(t *testing.T) {
 	defer func() { _ = dn.Close() }()
 
 	const expErr = "bufio.Scanner: token too long"
-	_, err = ParsePasswdFilter(dn, nil)
+	_, err = user.ParsePasswdFilter(dn, nil)
 	if err == nil || !strings.Contains(err.Error(), expErr) {
 		t.Fatalf("want %q, got %v", expErr, err)
 	}
 }
 
 func TestParseGroupFilter(t *testing.T) {
-	groups, err := ParseGroupFilter(strings.NewReader(`
+	groups, err := user.ParseGroupFilter(strings.NewReader(`
 root:x:0:root
 adm:x:4:root,adm,daemon
 :x:0:
@@ -283,7 +285,7 @@ this is just some garbage data
 		t.Fatal(err)
 	}
 
-	expected := []Group{
+	expected := []user.Group{
 		{
 			Name: "root",
 			Pass: "x",
@@ -346,12 +348,12 @@ func TestParseGroupFileCapsReads(t *testing.T) {
 		},
 		{
 			name:     "beyond ends exactly at cap, is parsed",
-			padBytes: maxUserFileBytes - len(beyond),
+			padBytes: user.MaxUserFileBytes - len(beyond),
 			expGIDs:  []int{42},
 		},
 		{
 			name:     "pad past cap, read errors out",
-			padBytes: maxUserFileBytes,
+			padBytes: user.MaxUserFileBytes,
 			expErr:   "file exceeds",
 		},
 	} {
@@ -370,7 +372,7 @@ func TestParseGroupFileCapsReads(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			gids, err := ParseGroupFile(fileName)
+			gids, err := user.ParseGroupFile(fileName)
 			if tc.expErr != "" {
 				if err == nil {
 					t.Fatal("expected error")
@@ -404,12 +406,12 @@ func TestParseGroupFileOpenErrors(t *testing.T) {
 		{
 			doc:      "directory",
 			fileName: t.TempDir(),
-			expError: errNotRegularFile,
+			expError: user.ErrNotRegularFile,
 		},
 		{
 			doc:      "device",
 			fileName: "/dev/zero",
-			expError: errNotRegularFile,
+			expError: user.ErrNotRegularFile,
 		},
 		{
 			doc:      "not found",
@@ -423,7 +425,7 @@ func TestParseGroupFileOpenErrors(t *testing.T) {
 				t.Skip("depends on /dev/zero")
 			}
 
-			_, err := ParseGroupFile(tc.fileName)
+			_, err := user.ParseGroupFile(tc.fileName)
 			if !errors.Is(err, tc.expError) {
 				t.Fatalf("expected error %v, got %v", tc.expError, err)
 			}
@@ -442,14 +444,14 @@ func TestParseGroupFilterDevZero(t *testing.T) {
 	defer func() { _ = dn.Close() }()
 
 	const expErr = "bufio.Scanner: token too long"
-	_, err = ParseGroupFilter(dn, nil)
+	_, err = user.ParseGroupFilter(dn, nil)
 	if err == nil || !strings.Contains(err.Error(), expErr) {
 		t.Fatalf("want %q, got %v", expErr, err)
 	}
 }
 
 func TestParseSubIDFilter(t *testing.T) {
-	entries, err := ParseSubIDFilter(strings.NewReader(`
+	entries, err := user.ParseSubIDFilter(strings.NewReader(`
 	first:100000:65536
 	bad:9223372036854775808:65536
 	negative:-1:65536
@@ -471,7 +473,7 @@ func TestParseSubIDFilter(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expected := []SubID{
+	expected := []user.SubID{
 		{Name: "first", SubID: 100000, Count: 65536},
 		{Name: "zero", SubID: 300000, Count: 0},
 		{Name: "maxid", SubID: 4294967295, Count: 1},
@@ -491,22 +493,22 @@ func TestParseSubIDFileCapsReads(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		padBytes  int
-		expSubIDs []SubID
+		expSubIDs []user.SubID
 		expErr    string
 	}{
 		{
 			name:      "pad below cap, beyond is parsed",
 			padBytes:  100,
-			expSubIDs: []SubID{{Name: "beyond", SubID: 100000, Count: 65536}},
+			expSubIDs: []user.SubID{{Name: "beyond", SubID: 100000, Count: 65536}},
 		},
 		{
 			name:      "beyond ends exactly at cap, is parsed",
-			padBytes:  maxUserFileBytes - len(beyond),
-			expSubIDs: []SubID{{Name: "beyond", SubID: 100000, Count: 65536}},
+			padBytes:  user.MaxUserFileBytes - len(beyond),
+			expSubIDs: []user.SubID{{Name: "beyond", SubID: 100000, Count: 65536}},
 		},
 		{
 			name:     "pad past cap, read errors out",
-			padBytes: maxUserFileBytes,
+			padBytes: user.MaxUserFileBytes,
 			expErr:   "file exceeds",
 		},
 	} {
@@ -521,7 +523,7 @@ func TestParseSubIDFileCapsReads(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			subids, err := ParseSubIDFile(fileName)
+			subids, err := user.ParseSubIDFile(fileName)
 			if tc.expErr != "" {
 				if err == nil {
 					t.Fatal("expected error")
@@ -553,12 +555,12 @@ func TestParseSubIDFileOpenErrors(t *testing.T) {
 		{
 			doc:      "directory",
 			fileName: tmpDir,
-			expError: errNotRegularFile,
+			expError: user.ErrNotRegularFile,
 		},
 		{
 			doc:      "device",
 			fileName: "/dev/zero",
-			expError: errNotRegularFile,
+			expError: user.ErrNotRegularFile,
 		},
 		{
 			doc:      "not found",
@@ -572,7 +574,7 @@ func TestParseSubIDFileOpenErrors(t *testing.T) {
 				t.Skip("depends on /dev/zero")
 			}
 
-			_, err := ParseSubIDFile(tc.fileName)
+			_, err := user.ParseSubIDFile(tc.fileName)
 			if !errors.Is(err, tc.expError) {
 				t.Fatalf("expected error %v, got %v", tc.expError, err)
 			}
@@ -604,7 +606,7 @@ odd:x:444:
 this is just some garbage data
 ` + largeGroup()
 
-	defaultExecUser := ExecUser{
+	defaultExecUser := user.ExecUser{
 		Uid:   8888,
 		Gid:   8888,
 		Sgids: []int{8888},
@@ -613,11 +615,11 @@ this is just some garbage data
 
 	tests := []struct {
 		ref      string
-		expected ExecUser
+		expected user.ExecUser
 	}{
 		{
 			ref: "root",
-			expected: ExecUser{
+			expected: user.ExecUser{
 				Uid:   0,
 				Gid:   0,
 				Sgids: []int{0, 1234},
@@ -626,7 +628,7 @@ this is just some garbage data
 		},
 		{
 			ref: "adm",
-			expected: ExecUser{
+			expected: user.ExecUser{
 				Uid:   42,
 				Gid:   43,
 				Sgids: []int{1234},
@@ -635,7 +637,7 @@ this is just some garbage data
 		},
 		{
 			ref: "root:adm",
-			expected: ExecUser{
+			expected: user.ExecUser{
 				Uid:   0,
 				Gid:   43,
 				Sgids: defaultExecUser.Sgids,
@@ -644,7 +646,7 @@ this is just some garbage data
 		},
 		{
 			ref: "adm:1234",
-			expected: ExecUser{
+			expected: user.ExecUser{
 				Uid:   42,
 				Gid:   1234,
 				Sgids: defaultExecUser.Sgids,
@@ -653,7 +655,7 @@ this is just some garbage data
 		},
 		{
 			ref: "42:1234",
-			expected: ExecUser{
+			expected: user.ExecUser{
 				Uid:   42,
 				Gid:   1234,
 				Sgids: defaultExecUser.Sgids,
@@ -662,7 +664,7 @@ this is just some garbage data
 		},
 		{
 			ref: "1337:1234",
-			expected: ExecUser{
+			expected: user.ExecUser{
 				Uid:   1337,
 				Gid:   1234,
 				Sgids: defaultExecUser.Sgids,
@@ -671,7 +673,7 @@ this is just some garbage data
 		},
 		{
 			ref: "1337",
-			expected: ExecUser{
+			expected: user.ExecUser{
 				Uid:   1337,
 				Gid:   defaultExecUser.Gid,
 				Sgids: defaultExecUser.Sgids,
@@ -680,7 +682,7 @@ this is just some garbage data
 		},
 		{
 			ref: "",
-			expected: ExecUser{
+			expected: user.ExecUser{
 				Uid:   defaultExecUser.Uid,
 				Gid:   defaultExecUser.Gid,
 				Sgids: defaultExecUser.Sgids,
@@ -691,7 +693,7 @@ this is just some garbage data
 		// Regression tests for #695.
 		{
 			ref: "111",
-			expected: ExecUser{
+			expected: user.ExecUser{
 				Uid:   111,
 				Gid:   112,
 				Sgids: defaultExecUser.Sgids,
@@ -700,7 +702,7 @@ this is just some garbage data
 		},
 		{
 			ref: "111:444",
-			expected: ExecUser{
+			expected: user.ExecUser{
 				Uid:   111,
 				Gid:   444,
 				Sgids: defaultExecUser.Sgids,
@@ -710,7 +712,7 @@ this is just some garbage data
 		// Test for #3036.
 		{
 			ref: "7456",
-			expected: ExecUser{
+			expected: user.ExecUser{
 				Uid:   7456,
 				Gid:   100,
 				Sgids: []int{1234, 1000}, // 1000 is largegroup GID
@@ -719,7 +721,7 @@ this is just some garbage data
 		},
 		{
 			ref: "7456:2147483647",
-			expected: ExecUser{
+			expected: user.ExecUser{
 				Uid:   7456,
 				Gid:   2147483647, // maxID
 				Sgids: defaultExecUser.Sgids,
@@ -728,7 +730,7 @@ this is just some garbage data
 		},
 		{
 			ref: "2147483647:43",
-			expected: ExecUser{
+			expected: user.ExecUser{
 				Uid:   2147483647, // maxID
 				Gid:   43,
 				Sgids: defaultExecUser.Sgids,
@@ -737,7 +739,7 @@ this is just some garbage data
 		},
 		{
 			ref: "2147483647",
-			expected: ExecUser{
+			expected: user.ExecUser{
 				Uid:   2147483647, // maxID
 				Gid:   defaultExecUser.Gid,
 				Sgids: defaultExecUser.Sgids,
@@ -755,7 +757,7 @@ this is just some garbage data
 			passwd := strings.NewReader(passwdContent)
 			group := strings.NewReader(groupContent)
 
-			execUser, err := GetExecUser(tc.ref, &defaultExecUser, passwd, group)
+			execUser, err := user.GetExecUser(tc.ref, &defaultExecUser, passwd, group)
 			if err != nil {
 				t.Fatalf("got unexpected error when parsing '%s': %s", tc.ref, err.Error())
 			}
@@ -822,7 +824,7 @@ this is just some garbage data
 			passwd := strings.NewReader(passwdContent)
 			group := strings.NewReader(groupContent)
 
-			execUser, err := GetExecUser(tc, nil, passwd, group)
+			execUser, err := user.GetExecUser(tc, nil, passwd, group)
 			if err == nil {
 				t.Fatalf("got unexpected success when parsing '%s': %#v", tc, execUser)
 			}
@@ -843,7 +845,7 @@ grp:x:1234:root,adm
 this is just some garbage data
 `
 
-	defaultExecUser := ExecUser{
+	defaultExecUser := user.ExecUser{
 		Uid:   8888,
 		Gid:   8888,
 		Sgids: []int{8888},
@@ -853,13 +855,13 @@ this is just some garbage data
 	tests := []struct {
 		ref           string
 		passwd, group bool
-		expected      ExecUser
+		expected      user.ExecUser
 	}{
 		{
 			ref:    "",
 			passwd: false,
 			group:  false,
-			expected: ExecUser{
+			expected: user.ExecUser{
 				Uid:   8888,
 				Gid:   8888,
 				Sgids: []int{8888},
@@ -870,7 +872,7 @@ this is just some garbage data
 			ref:    "root",
 			passwd: true,
 			group:  false,
-			expected: ExecUser{
+			expected: user.ExecUser{
 				Uid:   0,
 				Gid:   0,
 				Sgids: []int{8888},
@@ -881,7 +883,7 @@ this is just some garbage data
 			ref:    "0",
 			passwd: false,
 			group:  false,
-			expected: ExecUser{
+			expected: user.ExecUser{
 				Uid:   0,
 				Gid:   8888,
 				Sgids: []int{8888},
@@ -892,7 +894,7 @@ this is just some garbage data
 			ref:    "0:0",
 			passwd: false,
 			group:  false,
-			expected: ExecUser{
+			expected: user.ExecUser{
 				Uid:   0,
 				Gid:   0,
 				Sgids: []int{8888},
@@ -917,7 +919,7 @@ this is just some garbage data
 				group = strings.NewReader(groupContent)
 			}
 
-			execUser, err := GetExecUser(tc.ref, &defaultExecUser, passwd, group)
+			execUser, err := user.GetExecUser(tc.ref, &defaultExecUser, passwd, group)
 			if err != nil {
 				t.Fatalf("got unexpected error when parsing '%s': %s", tc.ref, err.Error())
 			}
@@ -1036,7 +1038,7 @@ this is just some garbage data
 		t.Run(tc.doc, func(t *testing.T) {
 			group := strings.NewReader(groupContent)
 
-			gids, err := GetAdditionalGroups(tc.groups, group)
+			gids, err := user.GetAdditionalGroups(tc.groups, group)
 			if tc.hasError && err == nil {
 				t.Fatalf("Parse(%#v) expects error but has none", tc)
 			}
@@ -1073,7 +1075,7 @@ func TestGetAdditionalGroupsNumeric(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.doc, func(t *testing.T) {
-			gids, err := GetAdditionalGroups(tc.groups, nil)
+			gids, err := user.GetAdditionalGroups(tc.groups, nil)
 			if tc.hasError && err == nil {
 				t.Fatalf("Parse(%#v) expects error but has none", tc)
 			}
@@ -1096,8 +1098,8 @@ func TestGetAdditionalGroupsPathCapsReads(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "below cap", size: 100},
-		{name: "exactly at cap", size: maxUserFileBytes},
-		{name: "past cap", size: maxUserFileBytes + 1, wantErr: true},
+		{name: "exactly at cap", size: user.MaxUserFileBytes},
+		{name: "past cap", size: user.MaxUserFileBytes + 1, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fileName := filepath.Join(t.TempDir(), "etc-group")
@@ -1106,7 +1108,7 @@ func TestGetAdditionalGroupsPathCapsReads(t *testing.T) {
 			if err := os.WriteFile(fileName, data, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			gids, err := GetAdditionalGroupsPath([]string{"beyond"}, fileName)
+			gids, err := user.GetAdditionalGroupsPath([]string{"beyond"}, fileName)
 			if tc.wantErr {
 				if err == nil || !strings.Contains(err.Error(), "file exceeds") {
 					t.Fatalf("expected file size error, got %v", err)
@@ -1139,17 +1141,17 @@ func TestGetAdditionalGroupsPathOpenErrors(t *testing.T) {
 		{
 			doc:      "directory",
 			fileName: tempDir,
-			expError: errNotRegularFile,
+			expError: user.ErrNotRegularFile,
 		},
 		{
 			doc:      "device",
 			fileName: "/dev/zero",
-			expError: errNotRegularFile,
+			expError: user.ErrNotRegularFile,
 		},
 		{
 			doc:      "not found",
 			fileName: filepath.Join(tempDir, "missing"),
-			expError: ErrNoGroupEntries,
+			expError: user.ErrNoGroupEntries,
 		},
 	}
 	for _, tc := range tests {
@@ -1158,7 +1160,7 @@ func TestGetAdditionalGroupsPathOpenErrors(t *testing.T) {
 				t.Skip("depends on /dev/zero")
 			}
 
-			_, err := GetAdditionalGroupsPath([]string{"beyond"}, tc.fileName)
+			_, err := user.GetAdditionalGroupsPath([]string{"beyond"}, tc.fileName)
 			if !errors.Is(err, tc.expError) {
 				t.Fatalf("expected error %v, got %v", tc.expError, err)
 			}
@@ -1184,22 +1186,22 @@ func TestParseIDMapFileCapsReads(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		padBytes  int
-		expIDMaps []IDMap
+		expIDMaps []user.IDMap
 		expErr    string
 	}{
 		{
 			name:      "pad below cap, beyond is parsed",
 			padBytes:  100,
-			expIDMaps: []IDMap{{ID: 0, ParentID: 100000, Count: 65536}},
+			expIDMaps: []user.IDMap{{ID: 0, ParentID: 100000, Count: 65536}},
 		},
 		{
 			name:      "beyond ends exactly at cap, is parsed",
-			padBytes:  maxUserFileBytes - len(beyond),
-			expIDMaps: []IDMap{{ID: 0, ParentID: 100000, Count: 65536}},
+			padBytes:  user.MaxUserFileBytes - len(beyond),
+			expIDMaps: []user.IDMap{{ID: 0, ParentID: 100000, Count: 65536}},
 		},
 		{
 			name:     "pad past cap, read errors out",
-			padBytes: maxUserFileBytes,
+			padBytes: user.MaxUserFileBytes,
 			expErr:   "file exceeds",
 		},
 	} {
@@ -1213,7 +1215,7 @@ func TestParseIDMapFileCapsReads(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			idmaps, err := ParseIDMapFile(fileName)
+			idmaps, err := user.ParseIDMapFile(fileName)
 			if tc.expErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.expErr) {
 					t.Fatalf("expected %q error, got %v", tc.expErr, err)
@@ -1242,7 +1244,7 @@ func TestParseIDMapFileProcfs(t *testing.T) {
 		"/proc/self/gid_map",
 	} {
 		t.Run(filepath.Base(path), func(t *testing.T) {
-			idmaps, err := ParseIDMapFile(path)
+			idmaps, err := user.ParseIDMapFile(path)
 			if err != nil {
 				t.Fatal(err)
 			}

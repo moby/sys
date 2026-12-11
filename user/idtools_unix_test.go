@@ -1,6 +1,6 @@
 //go:build !windows
 
-package user
+package user_test
 
 import (
 	"errors"
@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/moby/sys/user"
 )
 
 type node struct {
@@ -35,7 +37,7 @@ func TestMkdirAllAndChown(t *testing.T) {
 	}
 
 	// test adding a directory to a pre-existing dir; only the new dir is owned by the uid/gid
-	if err := MkdirAllAndChown(filepath.Join(dirName, "usr", "share"), 0o755, 99, 99); err != nil {
+	if err := user.MkdirAllAndChown(filepath.Join(dirName, "usr", "share"), 0o755, 99, 99); err != nil {
 		t.Fatal(err)
 	}
 	testTree["usr/share"] = node{99, 99}
@@ -46,7 +48,7 @@ func TestMkdirAllAndChown(t *testing.T) {
 	compareTrees(t, testTree, verifyTree)
 
 	// test 2-deep new directories--both should be owned by the uid/gid pair
-	if err := MkdirAllAndChown(filepath.Join(dirName, "lib", "some", "other"), 0o755, 101, 101); err != nil {
+	if err := user.MkdirAllAndChown(filepath.Join(dirName, "lib", "some", "other"), 0o755, 101, 101); err != nil {
 		t.Fatal(err)
 	}
 	testTree["lib/some"] = node{101, 101}
@@ -58,7 +60,7 @@ func TestMkdirAllAndChown(t *testing.T) {
 	compareTrees(t, testTree, verifyTree)
 
 	// test a directory that already exists; should be chowned, but nothing else
-	if err := MkdirAllAndChown(filepath.Join(dirName, "usr"), 0o755, 102, 102); err != nil {
+	if err := user.MkdirAllAndChown(filepath.Join(dirName, "usr"), 0o755, 102, 102); err != nil {
 		t.Fatal(err)
 	}
 	testTree["usr"] = node{102, 102}
@@ -85,7 +87,7 @@ func TestMkdirAllAndChownNew(t *testing.T) {
 	}
 
 	// test adding a directory to a pre-existing dir; only the new dir is owned by the uid/gid
-	if err := MkdirAllAndChown(filepath.Join(dirName, "usr", "share"), 0o755, 99, 99, WithOnlyNew); err != nil {
+	if err := user.MkdirAllAndChown(filepath.Join(dirName, "usr", "share"), 0o755, 99, 99, user.WithOnlyNew); err != nil {
 		t.Fatal(err)
 	}
 
@@ -97,7 +99,7 @@ func TestMkdirAllAndChownNew(t *testing.T) {
 	compareTrees(t, testTree, verifyTree)
 
 	// test 2-deep new directories--both should be owned by the uid/gid pair
-	if err = MkdirAllAndChown(filepath.Join(dirName, "lib", "some", "other"), 0o755, 101, 101, WithOnlyNew); err != nil {
+	if err = user.MkdirAllAndChown(filepath.Join(dirName, "lib", "some", "other"), 0o755, 101, 101, user.WithOnlyNew); err != nil {
 		t.Fatal(err)
 	}
 	testTree["lib/some"] = node{101, 101}
@@ -108,7 +110,7 @@ func TestMkdirAllAndChownNew(t *testing.T) {
 	compareTrees(t, testTree, verifyTree)
 
 	// test a directory that already exists; should NOT be chowned
-	if err = MkdirAllAndChown(filepath.Join(dirName, "usr"), 0o755, 102, 102, WithOnlyNew); err != nil {
+	if err = user.MkdirAllAndChown(filepath.Join(dirName, "usr"), 0o755, 102, 102, user.WithOnlyNew); err != nil {
 		t.Fatal(err)
 	}
 	if verifyTree, err = readTree(dirName, ""); err != nil {
@@ -182,7 +184,7 @@ func TestMkdirAllAndChownNewRelative(t *testing.T) {
 				}
 			}
 
-			if err := MkdirAllAndChown(tc.in, 0o755, expectedUIDGID, expectedUIDGID, WithOnlyNew); err != nil {
+			if err := user.MkdirAllAndChown(tc.in, 0o755, expectedUIDGID, expectedUIDGID, user.WithOnlyNew); err != nil {
 				t.Fatal(err)
 			}
 
@@ -233,7 +235,7 @@ func TestMkdirAndChown(t *testing.T) {
 	}
 
 	// test a directory that already exists; should just chown to the requested uid/gid
-	if err := MkdirAndChown(filepath.Join(dirName, "usr"), 0o755, 99, 99); err != nil {
+	if err := user.MkdirAndChown(filepath.Join(dirName, "usr"), 0o755, 99, 99); err != nil {
 		t.Fatal(err)
 	}
 	testTree["usr"] = node{99, 99}
@@ -244,12 +246,12 @@ func TestMkdirAndChown(t *testing.T) {
 	compareTrees(t, testTree, verifyTree)
 
 	// create a subdir under a dir which doesn't exist--should fail
-	if err := MkdirAndChown(filepath.Join(dirName, "usr", "bin", "subdir"), 0o755, 102, 102); err == nil {
+	if err := user.MkdirAndChown(filepath.Join(dirName, "usr", "bin", "subdir"), 0o755, 102, 102); err == nil {
 		t.Fatal("Trying to create a directory with Mkdir where the parent doesn't exist should have failed")
 	}
 
 	// create a subdir under an existing dir; should only change the ownership of the new subdir
-	if err := MkdirAndChown(filepath.Join(dirName, "usr", "bin"), 0o755, 102, 102); err != nil {
+	if err := user.MkdirAndChown(filepath.Join(dirName, "usr", "bin"), 0o755, 102, 102); err != nil {
 		t.Fatal(err)
 	}
 	testTree["usr/bin"] = node{102, 102}
@@ -318,14 +320,14 @@ func compareTrees(t testing.TB, left, right map[string]node) {
 }
 
 func TestGetRootUIDGID(t *testing.T) {
-	uidMap := []IDMap{
+	uidMap := []user.IDMap{
 		{
 			ID:       0,
 			ParentID: int64(os.Getuid()),
 			Count:    1,
 		},
 	}
-	gidMap := []IDMap{
+	gidMap := []user.IDMap{
 		{
 			ID:       0,
 			ParentID: int64(os.Getgid()),
@@ -333,7 +335,7 @@ func TestGetRootUIDGID(t *testing.T) {
 		},
 	}
 
-	uid, gid, err := getRootUIDGID(uidMap, gidMap)
+	uid, gid, err := user.GetRootUIDGID(uidMap, gidMap)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,14 +346,14 @@ func TestGetRootUIDGID(t *testing.T) {
 		t.Fatalf("expected %d, got %d", os.Getgid(), gid)
 	}
 
-	uidMapError := []IDMap{
+	uidMapError := []user.IDMap{
 		{
 			ID:       1,
 			ParentID: int64(os.Getuid()),
 			Count:    1,
 		},
 	}
-	_, _, err = getRootUIDGID(uidMapError, gidMap)
+	_, _, err = user.GetRootUIDGID(uidMapError, gidMap)
 	if expected := "container ID 0 cannot be mapped to a host ID"; err.Error() != expected {
 		t.Fatalf("expected error: %v, got: %v", expected, err)
 	}
@@ -360,7 +362,7 @@ func TestGetRootUIDGID(t *testing.T) {
 func TestToHost(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		idMap   []IDMap
+		idMap   []user.IDMap
 		uid     int
 		gid     int
 		wantUID int
@@ -368,7 +370,7 @@ func TestToHost(t *testing.T) {
 	}{
 		{
 			name:    "standard remap, container root",
-			idMap:   []IDMap{{ID: 0, ParentID: 100000, Count: 65536}},
+			idMap:   []user.IDMap{{ID: 0, ParentID: 100000, Count: 65536}},
 			uid:     0,
 			gid:     0,
 			wantUID: 100000,
@@ -376,7 +378,7 @@ func TestToHost(t *testing.T) {
 		},
 		{
 			name:    "standard remap, non-root user",
-			idMap:   []IDMap{{ID: 0, ParentID: 100000, Count: 65536}},
+			idMap:   []user.IDMap{{ID: 0, ParentID: 100000, Count: 65536}},
 			uid:     1000,
 			gid:     1000,
 			wantUID: 101000,
@@ -389,7 +391,7 @@ func TestToHost(t *testing.T) {
 			// root (which would make the file owned by root inside the
 			// container).
 			name:    "low base remap, non-root uid equal to base",
-			idMap:   []IDMap{{ID: 0, ParentID: 1000, Count: 65536}},
+			idMap:   []user.IDMap{{ID: 0, ParentID: 1000, Count: 65536}},
 			uid:     1000,
 			gid:     1000,
 			wantUID: 2000,
@@ -397,7 +399,7 @@ func TestToHost(t *testing.T) {
 		},
 		{
 			name:    "low base remap, container root",
-			idMap:   []IDMap{{ID: 0, ParentID: 1000, Count: 65536}},
+			idMap:   []user.IDMap{{ID: 0, ParentID: 1000, Count: 65536}},
 			uid:     0,
 			gid:     0,
 			wantUID: 1000,
@@ -413,7 +415,7 @@ func TestToHost(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := IdentityMapping{UIDMaps: tc.idMap, GIDMaps: tc.idMap}
+			m := user.IdentityMapping{UIDMaps: tc.idMap, GIDMaps: tc.idMap}
 			uid, gid, err := m.ToHost(tc.uid, tc.gid)
 			if err != nil {
 				t.Fatal(err)
@@ -432,8 +434,8 @@ func TestToHostRemappedRoot(t *testing.T) {
 	// ToHost expects container IDs. A host ID, such as the remapped root
 	// one, is not treated as already remapped, and so it is either mapped
 	// again (if it is in the container range) or results in an error.
-	idMap := []IDMap{{ID: 0, ParentID: 100000, Count: 65536}}
-	m := IdentityMapping{UIDMaps: idMap, GIDMaps: idMap}
+	idMap := []user.IDMap{{ID: 0, ParentID: 100000, Count: 65536}}
+	m := user.IdentityMapping{UIDMaps: idMap, GIDMaps: idMap}
 	ruid, rgid := m.RootPair()
 
 	uid, gid, err := m.ToHost(ruid, rgid)
@@ -443,7 +445,7 @@ func TestToHostRemappedRoot(t *testing.T) {
 }
 
 func TestToContainer(t *testing.T) {
-	uidMap := []IDMap{
+	uidMap := []user.IDMap{
 		{
 			ID:       2,
 			ParentID: 2,
@@ -451,7 +453,7 @@ func TestToContainer(t *testing.T) {
 		},
 	}
 
-	containerID, err := toContainer(2, uidMap)
+	containerID, err := user.ToContainer(2, uidMap)
 	if err != nil {
 		t.Fatal(err)
 	}
