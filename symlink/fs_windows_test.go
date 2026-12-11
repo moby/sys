@@ -1,6 +1,6 @@
 // Licensed under the Apache License, Version 2.0; See LICENSE.APACHE
 
-package symlink
+package symlink_test
 
 import (
 	"os"
@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/moby/sys/symlink"
 )
 
 // forEachWinsymlink runs f once per os.Lstat junction behavior. This module's
@@ -49,7 +51,7 @@ func TestFollowSymlinkInScopeJunction(t *testing.T) {
 		link := filepath.Join(root, "junction")
 		dest := mkJunction(t, link)
 
-		got, err := FollowSymlinkInScope(filepath.Join(link, "file"), root)
+		got, err := symlink.FollowSymlinkInScope(filepath.Join(link, "file"), root)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -59,11 +61,11 @@ func TestFollowSymlinkInScopeJunction(t *testing.T) {
 			t.Fatalf("FollowSymlinkInScope() = %q, want %q", got, want)
 		}
 
-		gotLink, err := EvalSymlinks(link)
+		gotLink, err := symlink.EvalSymlinks(link)
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantLink, err := EvalSymlinks(dest)
+		wantLink, err := symlink.EvalSymlinks(dest)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -91,7 +93,7 @@ func TestFollowSymlinkInScopeLongJunction(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		got, err := FollowSymlinkInScope(filepath.Join(longLink, "file"), root)
+		got, err := symlink.FollowSymlinkInScope(filepath.Join(longLink, "file"), root)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -120,7 +122,7 @@ func TestScopedLinkTarget(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := scopedLinkTarget(tt.target)
+			got, err := symlink.ScopedLinkTarget(tt.target)
 			if tt.wantErr {
 				if err == nil {
 					t.Fatalf("scopedLinkTarget(%q) = %q, want an error", tt.target, got)

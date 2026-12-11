@@ -2,13 +2,15 @@
 
 // Licensed under the Apache License, Version 2.0; See LICENSE.APACHE
 
-package symlink
+package symlink_test
 
 import (
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/moby/sys/symlink"
 )
 
 // TODO Windows: This needs some serious work to port to Windows. For now,
@@ -37,7 +39,7 @@ func makeFs(tmpdir string, fs []dirOrLink) error {
 }
 
 func testSymlink(tmpdir, path, expected, scope string) error {
-	rewrite, err := FollowSymlinkInScope(filepath.Join(tmpdir, path), filepath.Join(tmpdir, scope))
+	rewrite, err := symlink.FollowSymlinkInScope(filepath.Join(tmpdir, path), filepath.Join(tmpdir, scope))
 	if err != nil {
 		return err
 	}
@@ -88,7 +90,7 @@ func TestFollowSymlinkSkipSymlinksOutsideScope(t *testing.T) {
 }
 
 func TestFollowSymlinkInvalidScopePathPair(t *testing.T) {
-	if _, err := FollowSymlinkInScope("toto", "testdata"); err == nil {
+	if _, err := symlink.FollowSymlinkInScope("toto", "testdata"); err == nil {
 		t.Fatal("expected an error")
 	}
 }
@@ -245,7 +247,7 @@ func TestFollowSymlinkRootScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rewrite, err := FollowSymlinkInScope(tmpdir, "/")
+	rewrite, err := symlink.FollowSymlinkInScope(tmpdir, "/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +257,7 @@ func TestFollowSymlinkRootScope(t *testing.T) {
 }
 
 func TestFollowSymlinkEmpty(t *testing.T) {
-	res, err := FollowSymlinkInScope("", "")
+	res, err := symlink.FollowSymlinkInScope("", "")
 	if err != nil {
 		t.Fatal(err)
 	}
