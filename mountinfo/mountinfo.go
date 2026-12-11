@@ -47,6 +47,29 @@ func MountOf(path string) (*Info, error) {
 	return mountOf(path)
 }
 
+// MountAt returns information about the mount which path is the mount point
+// of (after resolving all symlinks). If path is not a mount point, MountAt
+// returns nil and no error, so the caller must check the returned Info.
+//
+// This is similar to MountOf, except that the mount containing path is not
+// returned if path itself is not a mount point. It is a more efficient and
+// correct alternative to calling GetMounts with SingleEntryFilter, or to
+// comparing Info.Mountpoint returned by MountOf with path. On Linux 5.8+, if
+// path is not a mount point, a single statx(2) call is used, and no mount
+// information is read. If several mounts are stacked on the same mount point,
+// the topmost (i.e. visible) one is returned.
+//
+// Note that, unlike Mounted, the root directory is not treated specially: if
+// it is not a mount point (e.g. in a chroot), nil is returned.
+//
+// If a non-existent path is specified, an appropriate error is returned,
+// which can be checked using errors.Is(err, fs.ErrNotExist).
+//
+// This function is not implemented on Windows.
+func MountAt(path string) (*Info, error) {
+	return mountAt(path)
+}
+
 // Submounts returns information about all mounts on path (including those
 // stacked on the same mount point) and under it, after resolving all symlinks
 // in path. The mounts are returned in the same order as GetMounts does.
