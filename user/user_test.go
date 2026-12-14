@@ -102,6 +102,8 @@ adm:x:-1:4:
 adm:x:3:-1:
 valid:x:42:43::/home/valid:
 valid-plus:x:+44:+45::/home/valid-plus:
++nis:x:46:47::/home/nis:
+-nis:x:48:49::/home/nis:
 #commented:x:0:0::/root:/bin/sh
   # commented:x:0:0::/root:/bin/sh
 this is just some garbage data
@@ -145,6 +147,22 @@ this is just some garbage data
 			Uid:  44,
 			Gid:  45,
 			Home: "/home/valid-plus",
+		},
+		// NIS compatibility entries are preserved by the parser,
+		// even though they are ignored during user lookups.
+		{
+			Name: "+nis",
+			Pass: "x",
+			Uid:  46,
+			Gid:  47,
+			Home: "/home/nis",
+		},
+		{
+			Name: "-nis",
+			Pass: "x",
+			Uid:  48,
+			Gid:  49,
+			Home: "/home/nis",
 		},
 	}
 
@@ -287,6 +305,8 @@ invalid:x:2147483648:
 invalid:x:-1:
 valid:x:42:user1,user2
 valid-plus:x:+44:user1,user2
++nis:x:46:user1,user2
+-nis:x:48:user1,user2
 spaces:x:43: user1 , user2,, ,	user3,
 this is just some garbage data
 `+largeGroup()), nil)
@@ -321,6 +341,20 @@ this is just some garbage data
 			Name: "valid-plus",
 			Pass: "x",
 			Gid:  44,
+			List: []string{"user1", "user2"},
+		},
+		// NIS compatibility entries are preserved by the parser,
+		// even though they are ignored during explicit group lookups.
+		{
+			Name: "+nis",
+			Pass: "x",
+			Gid:  46,
+			List: []string{"user1", "user2"},
+		},
+		{
+			Name: "-nis",
+			Pass: "x",
+			Gid:  48,
 			List: []string{"user1", "user2"},
 		},
 		{
@@ -600,9 +634,13 @@ func TestParseSubIDFileOpenErrors(t *testing.T) {
 func TestGetExecUser(t *testing.T) {
 	const passwdContent = `
 root:x:0:0:root user:/root:/bin/bash
++adm:x:42:0::/root:/bin/bash
 adm:x:42:43:adm:/var/adm:/bin/false
 111:x:222:333::/var/garbage
+-odd:x:111:0::/root:/bin/bash
 odd:x:111:112::/home/odd:::::
++default:x:8888:0::/root:/bin/bash
+-default:x:8888:0::/root:/bin/bash
 2147483647:x:0:0:maxint32:/root:/bin/bash
 2147483648:x:0:0:toolarge:/root:/bin/bash
 9223372036854775807:x:0:0:maxint64:/root:/bin/bash
@@ -613,6 +651,8 @@ this is just some garbage data
 root:x:0:root
 adm:x:43:
 grp:x:1234:root, adm, user7456
++extra:x:1238:adm
+-extra:x:1239:adm
 444:x:555:111
 odd:x:444:
 2147483647:x:1235:
@@ -644,9 +684,11 @@ this is just some garbage data
 		{
 			ref: "adm",
 			expected: user.ExecUser{
-				Uid:   42,
-				Gid:   43,
-				Sgids: []int{1234},
+				Uid: 42,
+				Gid: 43,
+				// Like glibc's initgroups, implicit supplementary group
+				// resolution includes NIS compatibility entries.
+				Sgids: []int{1234, 1238, 1239},
 				Home:  "/var/adm",
 			},
 		},
@@ -668,6 +710,8 @@ this is just some garbage data
 				Home:  "/var/adm",
 			},
 		},
+		// NIS compatibility entries must not shadow regular passwd
+		// entries when looking up a user by UID.
 		{
 			ref: "42:1234",
 			expected: user.ExecUser{
@@ -695,6 +739,8 @@ this is just some garbage data
 				Home:  defaultExecUser.Home,
 			},
 		},
+		// NIS compatibility entries must also be ignored when
+		// looking up the default UID.
 		{
 			ref: "",
 			expected: user.ExecUser{
@@ -706,6 +752,8 @@ this is just some garbage data
 		},
 
 		// Regression tests for #695.
+		// Also verify that NIS compatibility entries starting with "-"
+		// do not shadow regular passwd entries.
 		{
 			ref: "111",
 			expected: user.ExecUser{

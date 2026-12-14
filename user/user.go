@@ -326,6 +326,9 @@ func parseMaybeNumeric(val string) (int, bool, error) {
 // found in any entry in passwd and group respectively.
 //
 // User and group names and IDs starting with "+" or "-" are rejected.
+// Entries in passwd and group files with names starting with either
+// prefix are ignored during lookups by name or ID, but group entries
+// are still considered when resolving implicit supplementary groups.
 //
 // Examples of valid user specifications are:
 //   - ""
@@ -371,7 +374,7 @@ func GetExecUser(userSpec string, defaults *ExecUser, passwd, group io.Reader) (
 	users, err := ParsePasswdFilter(passwd, func(u User) bool {
 		if userArg == nil {
 			// Default to current state of the user.
-			return u.Uid == user.Uid
+			return !isNISName(u.Name) && u.Uid == user.Uid
 		}
 		return userArg.matches(u)
 	})
@@ -407,7 +410,11 @@ func GetExecUser(userSpec string, defaults *ExecUser, passwd, group io.Reader) (
 		groups, err := ParseGroupFilter(group, func(g Group) bool {
 			// If the group argument isn't explicit, we'll just search for it.
 			if groupArg == nil {
-				// Check if user is a member of this group.
+				// Like glibc's initgroups implementation in the NSS files
+				// backend, include NIS compatibility entries when resolving
+				// supplementary group membership.
+				//
+				// See https://sourceware.org/git/?p=glibc.git;a=blob;f=nss/nss_files/files-initgroups.c;hb=refs/tags/glibc-2.42#l83
 				return slices.Contains(g.List, matchedUserName)
 			}
 			return groupArg.matches(g)
@@ -448,6 +455,8 @@ func GetExecUser(userSpec string, defaults *ExecUser, passwd, group io.Reader) (
 // provided it is in the legal range.
 //
 // Group names and IDs starting with "+" or "-" are rejected.
+// Entries in the group file with names starting with either prefix
+// are ignored during lookups by name or ID.
 func GetAdditionalGroups(additionalGroups []string, group io.Reader) ([]int, error) {
 	addtlGroups := make([]groupArg, 0, len(additionalGroups))
 	for _, ag := range additionalGroups {

@@ -102,8 +102,12 @@ func parseUserArg(name string) (*userArg, error) {
 }
 
 // matches reports whether user u satisfies the argument. Numeric arguments
-// are matched by UID only, others by name.
+// are matched by UID only, others by name. NIS compatibility entries are
+// ignored.
 func (ua *userArg) matches(u User) bool {
+	if isNISName(u.Name) {
+		return false
+	}
 	if ua.isNumeric {
 		return u.Uid == ua.uid
 	}
@@ -133,8 +137,12 @@ func parseGroupArg(name string) (*groupArg, error) {
 }
 
 // matches reports whether group g satisfies the argument. Numeric arguments
-// are matched by GID only, others by name.
+// are matched by GID only, others by name. NIS compatibility entries are
+// ignored.
 func (ag groupArg) matches(g Group) bool {
+	if isNISName(g.Name) {
+		return false
+	}
 	if ag.isNumeric {
 		return g.Gid == ag.gid
 	}
