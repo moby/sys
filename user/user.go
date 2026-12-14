@@ -281,6 +281,7 @@ func validateID(id int) error {
 }
 
 // parseNumeric parses a UID or GID as an integer within the supported range.
+// A leading "+" is accepted for compatibility with passwd and group files.
 func parseNumeric(val string) (int, error) {
 	id, err := strconv.Atoi(val)
 	if err != nil {
@@ -298,14 +299,19 @@ func parseNumeric(val string) (int, error) {
 // parseMaybeNumeric parses a UID or GID as a numeric ID, or indicates
 // that the value should be interpreted as a username or group name.
 //
-// Non-numeric values are expected when passing a username or group name,
-// so syntax errors are ignored. The boolean indicates whether the value
-// was interpreted as a numeric ID.
+// Values starting with "+" or "-" are rejected, preserving [ErrRange]
+// for out-of-range numeric IDs. Other non-numeric values are expected
+// when passing a username or group name, so syntax errors are ignored.
+// The boolean indicates whether the value was interpreted as a numeric ID.
 func parseMaybeNumeric(val string) (int, bool, error) {
 	id, err := parseNumeric(val)
+	if isNISName(val) {
+		if errors.Is(err, ErrRange) {
+			return 0, true, err
+		}
+		return 0, false, fmt.Errorf("invalid user or group identifier %q", val)
+	}
 	if errors.Is(err, strconv.ErrSyntax) {
-		// Discard the error, because non-numeric values are expected
-		// when passing a username or group-name.
 		return 0, false, nil
 	}
 	return id, true, err
@@ -318,6 +324,8 @@ func parseMaybeNumeric(val string) (int, bool, error) {
 //
 // GetExecUser will return an error if a user or group literal could not be
 // found in any entry in passwd and group respectively.
+//
+// User and group names and IDs starting with "+" or "-" are rejected.
 //
 // Examples of valid user specifications are:
 //   - ""
@@ -438,6 +446,8 @@ func GetExecUser(userSpec string, defaults *ExecUser, passwd, group io.Reader) (
 // be found, an error will be returned. If a group id cannot be found,
 // or the given group data is nil, the id will be returned as-is
 // provided it is in the legal range.
+//
+// Group names and IDs starting with "+" or "-" are rejected.
 func GetAdditionalGroups(additionalGroups []string, group io.Reader) ([]int, error) {
 	addtlGroups := make([]groupArg, 0, len(additionalGroups))
 	for _, ag := range additionalGroups {

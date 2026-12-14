@@ -69,6 +69,16 @@ func (l *limitedFile) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// isNISName reports whether name starts with a prefix reserved for
+// NIS compatibility entries. glibc's NSS files backend excludes such
+// entries when looking up users and groups by name or ID.
+//
+// See https://sourceware.org/git/?p=glibc.git;a=blob;f=nss/nss_files/files-pwd.c;hb=refs/tags/glibc-2.42#l34
+// and https://sourceware.org/git/?p=glibc.git;a=blob;f=nss/nss_files/files-grp.c;hb=refs/tags/glibc-2.42#l34
+func isNISName(name string) bool {
+	return len(name) > 0 && (name[0] == '+' || name[0] == '-')
+}
+
 // userArg is a parsed user argument for [GetExecUser].
 type userArg struct {
 	name      string

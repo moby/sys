@@ -101,6 +101,7 @@ adm:x:2147483648:4:
 adm:x:-1:4:
 adm:x:3:-1:
 valid:x:42:43::/home/valid:
+valid-plus:x:+44:+45::/home/valid-plus:
 #commented:x:0:0::/root:/bin/sh
   # commented:x:0:0::/root:/bin/sh
 this is just some garbage data
@@ -137,6 +138,13 @@ this is just some garbage data
 			Uid:  42,
 			Gid:  43,
 			Home: "/home/valid",
+		},
+		{
+			Name: "valid-plus",
+			Pass: "x",
+			Uid:  44,
+			Gid:  45,
+			Home: "/home/valid-plus",
 		},
 	}
 
@@ -278,6 +286,7 @@ invalid:x:abc:
 invalid:x:2147483648:
 invalid:x:-1:
 valid:x:42:user1,user2
+valid-plus:x:+44:user1,user2
 spaces:x:43: user1 , user2,, ,	user3,
 this is just some garbage data
 `+largeGroup()), nil)
@@ -306,6 +315,12 @@ this is just some garbage data
 			Name: "valid",
 			Pass: "x",
 			Gid:  42,
+			List: []string{"user1", "user2"},
+		},
+		{
+			Name: "valid-plus",
+			Pass: "x",
+			Gid:  44,
 			List: []string{"user1", "user2"},
 		},
 		{
@@ -777,6 +792,9 @@ func TestGetExecUserInvalid(t *testing.T) {
 root:x:0:0:root user:/root:/bin/bash
 adm:x:42:43:adm:/var/adm:/bin/false
 -42:x:12:13:broken:/very/broken
++42:x:0:0::/root:/bin/bash
+-root:x:0:0::/root:/bin/bash
++root:x:0:0::/root:/bin/bash
 2147483647:x:0:0:maxint32:/root:/bin/bash
 2147483648:x:0:0:toolarge:/root:/bin/bash
 9223372036854775807:x:0:0:maxint64:/root:/bin/bash
@@ -787,6 +805,9 @@ this is just some garbage data
 root:x:0:root
 adm:x:43:
 grp:x:1234:root,adm
++43:x:0:
+-root:x:0:
++root:x:0:
 2147483647:x:1235:
 2147483648:x:1236:
 9223372036854775807:x:1237:
@@ -794,39 +815,79 @@ grp:x:1234:root,adm
 this is just some garbage data
 `
 
-	tests := []string{
+	tests := []struct {
+		ref    string
+		expErr error
+	}{
 		// No such user/group.
-		"notuser",
-		"notuser:notgroup",
-		"root:notgroup",
-		"notuser:adm",
-		"8888:notgroup",
-		"notuser:8888",
+		{ref: "notuser", expErr: user.ErrNoPasswdEntries},
+		{ref: "notuser:notgroup", expErr: user.ErrNoPasswdEntries},
+		{ref: "root:notgroup", expErr: user.ErrNoGroupEntries},
+		{ref: "notuser:adm", expErr: user.ErrNoPasswdEntries},
+		{ref: "8888:notgroup", expErr: user.ErrNoGroupEntries},
+		{ref: "notuser:8888", expErr: user.ErrNoPasswdEntries},
 
-		// Invalid user/group values.
-		"-1:0",
-		"0:-3",
-		"-5:-2",
-		"-42",
-		"-43",
-		"42:2147483648",            // maxID + 1
-		"2147483648:43",            // maxID + 1
-		"2147483648",               // maxID + 1
-		"7456:9223372036854775807", // maxInt64
-		"9223372036854775807:43",   // maxInt64
-		"9223372036854775807",      // maxInt64
-		"9223372036854775808",      // maxInt64+1, must not resolve as username
-		"0:9223372036854775808",    // maxInt64+1, must not resolve as group name
+		// Negative numeric IDs must return ErrRange.
+		{ref: "-1:0", expErr: user.ErrRange},
+		{ref: "0:-3", expErr: user.ErrRange},
+		{ref: "-5:-2", expErr: user.ErrRange},
+		{ref: "-42", expErr: user.ErrRange},
+		{ref: "-43", expErr: user.ErrRange},
+
+		// Leading "+" or "-" must not resolve as an ID or a name.
+		{ref: "+0"},
+		{ref: "+42"},
+		{ref: "+root"},
+		{ref: "+42:43"},
+		{ref: "42:+43"},
+		{ref: "42:+root"},
+		{ref: ":+43"},
+		{ref: "+42:+43"},
+		{ref: "-0"},
+		{ref: "-root"},
+		{ref: "-0:43"},
+		{ref: "42:-0"},
+		{ref: "42:-root"},
+		{ref: ":-0"},
+		{ref: "-0:-0"},
+
+		// Out-of-range numeric IDs must not resolve as names.
+		{ref: "42:2147483648", expErr: user.ErrRange},            // maxID + 1
+		{ref: "2147483648:43", expErr: user.ErrRange},            // maxID + 1
+		{ref: "2147483648", expErr: user.ErrRange},               // maxID + 1
+		{ref: "7456:9223372036854775807", expErr: user.ErrRange}, // maxInt64
+		{ref: "9223372036854775807:43", expErr: user.ErrRange},   // maxInt64
+		{ref: "9223372036854775807", expErr: user.ErrRange},      // maxInt64
+		{ref: "9223372036854775808", expErr: user.ErrRange},      // maxInt64 + 1
+		{ref: "0:9223372036854775808", expErr: user.ErrRange},    // maxInt64 + 1
 	}
 
 	for _, tc := range tests {
-		t.Run(tc, func(t *testing.T) {
+		t.Run(tc.ref, func(t *testing.T) {
 			passwd := strings.NewReader(passwdContent)
 			group := strings.NewReader(groupContent)
 
-			execUser, err := user.GetExecUser(tc, nil, passwd, group)
+			execUser, err := user.GetExecUser(tc.ref, nil, passwd, group)
 			if err == nil {
-				t.Fatalf("got unexpected success when parsing '%s': %#v", tc, execUser)
+				t.Fatalf("got unexpected success when parsing %q: %#v", tc.ref, execUser)
+			}
+			if tc.expErr != nil && !errors.Is(err, tc.expErr) {
+				t.Fatalf("expected error %v, got %v", tc.expErr, err)
+			}
+		})
+	}
+}
+
+// TestGetExecUserInvalidNilSources verifies that invalid user and group
+// specifications are rejected even in the absence of passwd and group data.
+func TestGetExecUserInvalidNilSources(t *testing.T) {
+	for _, ref := range []string{
+		"+42", "42:+43", ":+43",
+		"-0", "42:-0", ":-0",
+	} {
+		t.Run(ref, func(t *testing.T) {
+			if _, err := user.GetExecUser(ref, nil, nil, nil); err == nil {
+				t.Fatal("expected error")
 			}
 		})
 	}
@@ -939,6 +1000,9 @@ root:x:0:root
 adm:x:43:
 grp:x:1234:root,adm
 adm:x:4343:root,adm-duplicate
++43:x:0:
+-root:x:0:
++root:x:0:
 2147483648:x:0:
 9223372036854775808:x:0:
 toolarge:x:2147483648:
@@ -949,6 +1013,7 @@ this is just some garbage data
 		groups   []string
 		expected []int
 		hasError bool
+		expErr   error
 	}{
 		{
 			doc:      "empty group",
@@ -975,6 +1040,7 @@ this is just some garbage data
 			groups:   []string{"adm", "grp", "not-exist"},
 			expected: nil,
 			hasError: true,
+			expErr:   user.ErrNoGroupEntries,
 		},
 		{
 			doc:      "group with numeric id",
@@ -992,16 +1058,38 @@ this is just some garbage data
 			expected: []int{43},
 		},
 		{
+			doc:      "leading plus in numeric group",
+			groups:   []string{"+43"},
+			hasError: true,
+		},
+		{
+			doc:      "leading plus in group name",
+			groups:   []string{"+root"},
+			hasError: true,
+		},
+		{
+			doc:      "leading minus in zero group id",
+			groups:   []string{"-0"},
+			hasError: true,
+		},
+		{
+			doc:      "leading minus in group name",
+			groups:   []string{"-root"},
+			hasError: true,
+		},
+		{
 			doc:      "groups with negative id",
 			groups:   []string{"-1"},
 			expected: nil,
 			hasError: true,
+			expErr:   user.ErrRange,
 		},
 		{
 			doc:      "groups with too large id",
 			groups:   []string{strconv.FormatInt(1<<31, 10)},
 			expected: nil,
 			hasError: true,
+			expErr:   user.ErrRange,
 		},
 		{
 			doc:      "group with very long list of users",
@@ -1013,12 +1101,14 @@ this is just some garbage data
 			groups:   []string{"2147483648"},
 			expected: nil,
 			hasError: true,
+			expErr:   user.ErrRange,
 		},
 		{
 			doc:      "maxInt64+1 group must not resolve as group name",
 			groups:   []string{"9223372036854775808"},
 			expected: nil,
 			hasError: true,
+			expErr:   user.ErrRange,
 		},
 		{
 			doc:      "empty group name",
@@ -1031,6 +1121,7 @@ this is just some garbage data
 			groups:   []string{"toolarge"},
 			expected: nil,
 			hasError: true,
+			expErr:   user.ErrNoGroupEntries,
 		},
 	}
 
@@ -1040,10 +1131,13 @@ this is just some garbage data
 
 			gids, err := user.GetAdditionalGroups(tc.groups, group)
 			if tc.hasError && err == nil {
-				t.Fatalf("Parse(%#v) expects error but has none", tc)
+				t.Fatal("expected error")
 			}
 			if !tc.hasError && err != nil {
-				t.Fatalf("Parse(%#v) has error %v", tc, err)
+				t.Fatal(err)
+			}
+			if tc.expErr != nil && !errors.Is(err, tc.expErr) {
+				t.Fatalf("expected error %v, got %v", tc.expErr, err)
 			}
 			sort.Ints(gids)
 			if !reflect.DeepEqual(gids, tc.expected) {
@@ -1059,6 +1153,7 @@ func TestGetAdditionalGroupsNumeric(t *testing.T) {
 		groups   []string
 		expected []int
 		hasError bool
+		expErr   error
 	}{
 		{
 			doc:      "numeric groups only",
@@ -1066,10 +1161,33 @@ func TestGetAdditionalGroupsNumeric(t *testing.T) {
 			expected: []int{1234, 5678},
 		},
 		{
+			doc:      "leading plus in numeric group",
+			groups:   []string{"+43"},
+			hasError: true,
+		},
+		{
+			doc:      "leading minus in zero group id",
+			groups:   []string{"-0"},
+			hasError: true,
+		},
+		{
+			doc:      "negative group id",
+			groups:   []string{"-1"},
+			hasError: true,
+			expErr:   user.ErrRange,
+		},
+		{
+			doc:      "out-of-range group id",
+			groups:   []string{"2147483648"},
+			hasError: true,
+			expErr:   user.ErrRange,
+		},
+		{
 			doc:      "numeric and alphabetic",
 			groups:   []string{"1234", "fake"},
 			expected: nil,
 			hasError: true,
+			expErr:   user.ErrNoGroupEntries,
 		},
 	}
 
@@ -1077,10 +1195,13 @@ func TestGetAdditionalGroupsNumeric(t *testing.T) {
 		t.Run(tc.doc, func(t *testing.T) {
 			gids, err := user.GetAdditionalGroups(tc.groups, nil)
 			if tc.hasError && err == nil {
-				t.Fatalf("Parse(%#v) expects error but has none", tc)
+				t.Fatal("expected error")
 			}
 			if !tc.hasError && err != nil {
-				t.Fatalf("Parse(%#v) has error %v", tc, err)
+				t.Fatal(err)
+			}
+			if tc.expErr != nil && !errors.Is(err, tc.expErr) {
+				t.Fatalf("expected error %v, got %v", tc.expErr, err)
 			}
 			sort.Ints(gids)
 			if !reflect.DeepEqual(gids, tc.expected) {
