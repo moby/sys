@@ -131,6 +131,12 @@ func (w *atomicFileWriter) Close() (retErr error) {
 			retErr = err
 		}
 	}()
+
+	// Discard the temporary file if nothing was written or write failed.
+	if w.writeErr != nil || !w.written {
+		return w.f.Close()
+	}
+
 	if err := w.f.Sync(); err != nil {
 		_ = w.f.Close()
 		return err
@@ -141,10 +147,7 @@ func (w *atomicFileWriter) Close() (retErr error) {
 	if err := os.Chmod(w.f.Name(), w.perm); err != nil {
 		return err
 	}
-	if w.writeErr == nil && w.written {
-		return atomicwriterRename(w.f.Name(), w.fn)
-	}
-	return nil
+	return atomicwriterRename(w.f.Name(), w.fn)
 }
 
 // WriteSet is used to atomically write a set

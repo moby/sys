@@ -84,26 +84,37 @@ func TestNew(t *testing.T) {
 						}
 						origFileCount = 1
 					}
-					writer, err := atomicwriter.New(fileName, testMode())
-					if writer == nil {
-						t.Errorf("Writer is nil")
-					}
-					if err != nil {
-						t.Fatalf("Error creating new atomicwriter: %v", err)
-					}
-					files := assertFileCount(t, actualParentDir, origFileCount+1)
-					if tmpFileName := files[0].Name(); !strings.HasPrefix(tmpFileName, ".tmp-test.txt") {
-						t.Errorf("Unexpected file name for temp-file: %s", tmpFileName)
-					}
 
-					// Closing the writer without writing should clean up the temp-file,
-					// and should not replace the destination file.
-					if err = writer.Close(); err != nil {
-						t.Errorf("Error closing writer: %v", err)
-					}
-					assertFileCount(t, actualParentDir, origFileCount)
-					if tc == "existing-file" {
-						assertFile(t, fileName, []byte("original content"), testMode())
+					for _, tc := range []struct {
+						name string
+						perm os.FileMode
+					}{
+						{name: "writable", perm: testMode()},
+						{name: "read-only", perm: 0o444},
+					} {
+						t.Run(tc.name, func(t *testing.T) {
+							writer, err := atomicwriter.New(fileName, tc.perm)
+							if err != nil {
+								t.Fatalf("Error creating new atomicwriter: %v", err)
+							}
+							if writer == nil {
+								t.Fatal("Writer is nil")
+							}
+							files := assertFileCount(t, actualParentDir, origFileCount+1)
+							if tmpFileName := files[0].Name(); !strings.HasPrefix(tmpFileName, ".tmp-test.txt") {
+								t.Errorf("Unexpected file name for temp-file: %s", tmpFileName)
+							}
+
+							// Closing the writer without writing should clean up the temp-file,
+							// and should not replace the destination file.
+							if err := writer.Close(); err != nil {
+								t.Errorf("Error closing writer: %v", err)
+							}
+							assertFileCount(t, actualParentDir, origFileCount)
+							if origFileCount != 0 {
+								assertFile(t, fileName, []byte("original content"), testMode())
+							}
+						})
 					}
 				})
 			}
