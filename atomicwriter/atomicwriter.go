@@ -101,15 +101,11 @@ func WriteFile(filename string, data []byte, perm os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	n, err := f.Write(data)
-	if err == nil && n < len(data) {
-		err = io.ErrShortWrite
-		f.(*atomicFileWriter).writeErr = err
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
 	}
-	if err1 := f.Close(); err == nil {
-		err = err1
-	}
-	return err
+	return f.Close()
 }
 
 type atomicFileWriter struct {
@@ -181,14 +177,11 @@ func (ws *WriteSet) WriteFile(filename string, data []byte, perm os.FileMode) er
 	if err != nil {
 		return err
 	}
-	n, err := f.Write(data)
-	if err == nil && n < len(data) {
-		err = io.ErrShortWrite
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
 	}
-	if err1 := f.Close(); err == nil {
-		err = err1
-	}
-	return err
+	return f.Close()
 }
 
 type syncFileCloser struct {
