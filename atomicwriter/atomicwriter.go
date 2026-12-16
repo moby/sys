@@ -78,6 +78,16 @@ func New(filename string, perm os.FileMode) (io.WriteCloser, error) {
 		return nil, err
 	}
 
+	// Normalizing the path can change which file it refers to, particularly
+	// when symlinks and parent directory components are involved. Validate
+	// both paths to preserve rejection of invalid input paths and ensure
+	// that the actual replacement destination is also valid.
+	if abspath != filename {
+		if err := validateDestination(abspath); err != nil {
+			return nil, err
+		}
+	}
+
 	f, err := sequential.CreateTemp(filepath.Dir(abspath), ".tmp-"+filepath.Base(filename))
 	if err != nil {
 		return nil, err
