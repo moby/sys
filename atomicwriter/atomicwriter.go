@@ -17,7 +17,7 @@ func validateDestination(fileName string) error {
 	if fileName == "" {
 		return errors.New("file name is empty")
 	}
-	if dir := filepath.Dir(fileName); dir != "" && dir != "." && dir != ".." {
+	if dir := filepath.Dir(fileName); dir != "." && dir != ".." {
 		di, err := os.Stat(dir)
 		if err != nil {
 			return fmt.Errorf("invalid output path: %w", err)
@@ -31,7 +31,7 @@ func validateDestination(fileName string) error {
 	// which is used when completing the write and does not resolve symlinks.
 	fi, err := os.Lstat(fileName)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		return fmt.Errorf("failed to stat output path: %w", err)
@@ -40,7 +40,7 @@ func validateDestination(fileName string) error {
 	switch mode := fi.Mode(); {
 	case mode.IsRegular():
 		return nil // Regular file
-	case mode&os.ModeDir != 0:
+	case mode.IsDir():
 		return errors.New("cannot write to a directory")
 	case mode&os.ModeSymlink != 0:
 		return errors.New("cannot write to a symbolic link directly")
@@ -53,12 +53,6 @@ func validateDestination(fileName string) error {
 			return errors.New("cannot write to a character device file")
 		}
 		return errors.New("cannot write to a block device file")
-	case mode&os.ModeSetuid != 0:
-		return errors.New("cannot write to a setuid file")
-	case mode&os.ModeSetgid != 0:
-		return errors.New("cannot write to a setgid file")
-	case mode&os.ModeSticky != 0:
-		return errors.New("cannot write to a sticky bit file")
 	default:
 		return fmt.Errorf("unknown file mode: %[1]s (%#[1]o)", mode)
 	}
