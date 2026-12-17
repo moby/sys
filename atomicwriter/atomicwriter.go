@@ -18,9 +18,6 @@ func validateDestination(fileName string) error {
 		return errors.New("file name is empty")
 	}
 	if dir := parentDir(fileName); dir != "" && dir != "." && dir != ".." {
-		if err := validateParentComponents(dir); err != nil {
-			return fmt.Errorf("invalid output path: %w", err)
-		}
 		di, err := os.Stat(dir)
 		if err != nil {
 			return fmt.Errorf("invalid output path: %w", err)
