@@ -44,15 +44,27 @@ jobs:
           Remove-Item ../stress_windows_test.go
           git rev-parse $env:VERSION
 
+      - name: Enable Defender real-time protection
+        shell: pwsh
+        run: |
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          Start-Sleep -Seconds 10
+
       - name: Check Defender status
         shell: pwsh
         run: |
-          Get-MpComputerStatus |
+          $status = Get-MpComputerStatus
+          $status |
             Select-Object AntivirusEnabled,
               RealTimeProtectionEnabled,
               OnAccessProtectionEnabled
+
           Get-MpPreference |
             Select-Object ExclusionPath, ExclusionProcess
+
+          if (!$status.RealTimeProtectionEnabled -or !$status.OnAccessProtectionEnabled) {
+            throw "Defender real-time or on-access protection is not enabled"
+          }
 
       - name: Run stress test
         run: |
