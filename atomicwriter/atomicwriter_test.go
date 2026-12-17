@@ -248,6 +248,76 @@ func TestNewInvalid(t *testing.T) {
 			})
 		}
 	})
+	t.Run("missing parent directory", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		parent := filepath.Join(tmpDir, "missing")
+
+		for _, tc := range []struct {
+			name     string
+			suffix   string
+			wantPath string
+			unixOnly bool
+		}{
+			{
+				name:     "single separator",
+				suffix:   "/",
+				wantPath: parent,
+			},
+			{
+				name:     "double separator",
+				suffix:   "//",
+				wantPath: parent,
+			},
+			{
+				name:     "triple separator",
+				suffix:   "///",
+				wantPath: parent,
+			},
+			{
+				name:     "current directory component",
+				suffix:   "/./",
+				wantPath: parent + "/.",
+				unixOnly: true,
+			},
+			{
+				name:     "parent directory component",
+				suffix:   "/../",
+				wantPath: parent + "/..",
+				unixOnly: true,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				if tc.unixOnly && runtime.GOOS == "windows" {
+					t.Skip("requires Unix path resolution semantics")
+				}
+
+				writer, err := atomicwriter.New(parent+tc.suffix+"target", testMode())
+				if writer != nil {
+					t.Error("Should not have created writer")
+					_ = writer.Close()
+				}
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("Should produce a 'not found' error, but got %[1]T (%[1]v)", err)
+				}
+
+				var pathErr *os.PathError
+				if !errors.As(err, &pathErr) {
+					t.Fatalf("Expected a PathError, got %[1]T (%[1]v)", err)
+				}
+				wantPath := tc.wantPath
+				if runtime.GOOS == "darwin" && tc.suffix == "/../" {
+					// Darwin validates the component preceding ".." separately.
+					//
+					// TODO(thaJeztah): Remove this special case when the Darwin validateParentComponents workaround is removed.
+					wantPath = parent
+				}
+				if pathErr.Path != wantPath {
+					t.Errorf("Unexpected error path: got %q, want %q", pathErr.Path, wantPath)
+				}
+				assertFileCount(t, tmpDir, 0)
+			})
+		}
+	})
 	t.Run("missing intermediate directory", func(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("requires Unix path resolution semantics")
