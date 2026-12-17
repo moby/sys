@@ -170,6 +170,102 @@ func TestNewInvalid(t *testing.T) {
 			t.Errorf("Should produce a 'cannot write to a directory' error, but got %[1]T (%[1]v)", err)
 		}
 	})
+	t.Run("invalid destination path", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		fileName := filepath.Join(tmpDir, "test.txt")
+		originalContent := []byte("original content")
+		if err := os.WriteFile(fileName, originalContent, testMode()); err != nil {
+			t.Fatal(err)
+		}
+
+		for _, tc := range []struct {
+			name   string
+			suffix string
+			skip   bool
+		}{
+			{
+				name:   "trailing slash",
+				suffix: "/",
+			},
+			{
+				name:   "current directory",
+				suffix: "/.",
+			},
+			{
+				name:   "parent directory",
+				suffix: "/..",
+			},
+			{
+				name:   "trailing backslash",
+				suffix: `\`,
+				skip:   runtime.GOOS != "windows",
+			},
+			{
+				name:   "current directory backslash",
+				suffix: `\.`,
+				skip:   runtime.GOOS != "windows",
+			},
+			{
+				name:   "parent directory backslash",
+				suffix: `\..`,
+				skip:   runtime.GOOS != "windows",
+			},
+			{
+				name:   "trailing dots",
+				suffix: `\...`,
+				skip:   runtime.GOOS != "windows",
+			},
+			{
+				name:   "trailing space",
+				suffix: `\ `,
+				skip:   runtime.GOOS != "windows",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				if tc.skip {
+					t.Skip("requires platform-specific path resolution semantics")
+				}
+				writer, err := atomicwriter.New(fileName+tc.suffix, testMode())
+				if writer != nil {
+					t.Error("Should not have created writer")
+					_ = writer.Close()
+				}
+				if !errors.Is(err, syscall.ENOTDIR) {
+					t.Errorf("Should produce a 'not a directory' error, but got %[1]T (%[1]v)", err)
+				}
+				assertFile(t, fileName, originalContent, testMode())
+				assertFileCount(t, tmpDir, 1)
+			})
+		}
+	})
+	t.Run("missing intermediate directory", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("requires Unix path resolution semantics")
+		}
+
+		tmpDir := t.TempDir()
+		target := filepath.Join(tmpDir, "target")
+		originalContent := []byte("original content")
+		if err := os.WriteFile(target, originalContent, testMode()); err != nil {
+			t.Fatal(err)
+		}
+
+		// Do not use filepath.Join for the full path, as it would
+		// remove the missing directory component.
+		fileName := filepath.Join(tmpDir, "missing") + "/../target"
+
+		writer, err := atomicwriter.New(fileName, testMode())
+		if writer != nil {
+			t.Error("Should not have created writer")
+			_ = writer.Close()
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("Should produce a 'not found' error, but got %[1]T (%[1]v)", err)
+		}
+
+		assertFile(t, target, originalContent, testMode())
+		assertFileCount(t, tmpDir, 1)
+	})
 	t.Run("symlinked file", func(t *testing.T) {
 		tmpDir := t.TempDir()
 		linkTarget := filepath.Join(tmpDir, "symlink-target")
