@@ -27,6 +27,12 @@ func parentDir(path string) string {
 	return filepath.Dir(path)
 }
 
+// validateParentComponents is a no-op on Windows, where parent directory
+// components are resolved lexically.
+func validateParentComponents(string) error {
+	return nil
+}
+
 // atomicwriterRename uses POSIX replacement when an open destination reader
 // allows delete sharing. Preserve the original rename error if that fails.
 //

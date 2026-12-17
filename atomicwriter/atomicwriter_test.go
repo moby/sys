@@ -196,6 +196,16 @@ func TestNewInvalid(t *testing.T) {
 				suffix: "/..",
 			},
 			{
+				name:   "non-directory intermediate component",
+				suffix: "/../target",
+				skip:   runtime.GOOS == "windows",
+			},
+			{
+				name:   "non-directory before multiple parent components",
+				suffix: "/.././../target",
+				skip:   runtime.GOOS == "windows",
+			},
+			{
 				name:   "trailing backslash",
 				suffix: `\`,
 				skip:   runtime.GOOS != "windows",
@@ -378,6 +388,38 @@ func TestWriteFile(t *testing.T) {
 			t.Errorf("Should produce a 'not found' error, but got %[1]T (%[1]v)", err)
 		}
 		assertFileCount(t, tmpDir, 0)
+	})
+	t.Run("parent directory component", func(t *testing.T) {
+		for _, tc := range []string{"normal", "symlinked"} {
+			t.Run(tc, func(t *testing.T) {
+				tmpDir := t.TempDir()
+				parentDir := filepath.Join(tmpDir, "parent")
+				if err := os.Mkdir(parentDir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+
+				dir := parentDir
+				if tc == "symlinked" {
+					dir = filepath.Join(tmpDir, "parent-link")
+					if err := os.Symlink(parentDir, dir); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				// Do not use filepath.Join, as it would remove the
+				// parent directory component before calling WriteFile.
+				fileName := dir + "/../target"
+				fileContent := []byte("file content")
+				fileMode := testMode()
+
+				if err := atomicwriter.WriteFile(fileName, fileContent, fileMode); err != nil {
+					t.Fatalf("Error writing to file: %v", err)
+				}
+
+				assertFile(t, filepath.Join(tmpDir, "target"), fileContent, fileMode)
+				assertFileCount(t, parentDir, 0)
+			})
+		}
 	})
 	t.Run("symlinked file", func(t *testing.T) {
 		tmpDir := t.TempDir()
