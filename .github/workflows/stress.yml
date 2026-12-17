@@ -1,0 +1,59 @@
+name: Atomicwriter stress test
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stress:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        version:
+          - atomicwriter/v0.1.0
+          - HEAD
+
+    defaults:
+      run:
+        working-directory: atomicwriter
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+
+      - name: Select version
+        shell: pwsh
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          Copy-Item stress_windows_test.go ../stress_windows_test.go
+          git restore --source=$env:VERSION --worktree -- .
+          Copy-Item ../stress_windows_test.go stress_windows_test.go -Force
+          Remove-Item ../stress_windows_test.go
+          git rev-parse $env:VERSION
+
+      - name: Check Defender status
+        shell: pwsh
+        run: |
+          Get-MpComputerStatus |
+            Select-Object AntivirusEnabled,
+              RealTimeProtectionEnabled,
+              OnAccessProtectionEnabled
+          Get-MpPreference |
+            Select-Object ExclusionPath, ExclusionProcess
+
+      - name: Run stress test
+        run: |
+          go test -v -run '^TestWriteFileStress$' -count=1 -timeout=10m .
