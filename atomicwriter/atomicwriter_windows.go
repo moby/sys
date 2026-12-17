@@ -3,6 +3,7 @@ package atomicwriter
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unsafe"
@@ -17,6 +18,19 @@ type fileRenameInformationEx struct {
 	RootDirectory  windows.Handle
 	FileNameLength uint32
 	FileName       [1]uint16
+}
+
+// parentDir returns the parent directory using Windows path normalization
+// semantics. Preserving the trailing separator can change the errors
+// returned by os.Stat when the parent is not a directory.
+func parentDir(path string) string {
+	return filepath.Dir(path)
+}
+
+// validateParentComponents is a no-op on Windows, where parent directory
+// components are resolved lexically.
+func validateParentComponents(string) error {
+	return nil
 }
 
 // atomicwriterRename uses POSIX replacement when an open destination reader
