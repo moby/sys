@@ -7,10 +7,41 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/moby/sys/atomicwriter"
 	"golang.org/x/sys/windows"
 )
+
+func TestWriteFileRetriesRename(t *testing.T) {
+	dir := t.TempDir()
+	name := filepath.Join(dir, "test.json")
+	if err := os.WriteFile(name, []byte("old"), testMode()); err != nil {
+		t.Fatal(err)
+	}
+	path, err := windows.UTF16PtrFromString(atomicwriter.ExtendedPath(name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := windows.CreateFile(path, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	closed := make(chan error, 1)
+	time.AfterFunc(250*time.Millisecond, func() {
+		closed <- windows.CloseHandle(h)
+	})
+	writeErr := atomicwriter.WriteFile(name, []byte("new"), testMode())
+	if err := <-closed; err != nil {
+		t.Fatal(err)
+	}
+	if writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	assertFile(t, name, []byte("new"), testMode())
+	assertFileCount(t, dir, 1)
+}
 
 func TestWriteFileWithOpenDestination(t *testing.T) {
 	for _, tc := range []struct {

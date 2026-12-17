@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -20,7 +21,33 @@ type fileRenameInformationEx struct {
 
 // atomicwriterRename uses POSIX replacement when an open destination reader
 // allows delete sharing. Preserve the original rename error if that fails.
+//
+// Transient Windows rename errors are retried with exponential backoff
+// to accommodate processes that briefly hold the source or destination open.
 func atomicwriterRename(oldpath, newpath string) error {
+	const (
+		maxAttempts  = 5
+		initialDelay = 100 * time.Millisecond
+	)
+
+	delay := initialDelay
+	for attempt := 1; ; attempt++ {
+		err := rename(oldpath, newpath)
+		if err == nil || attempt == maxAttempts || !isRetryableRenameError(err) {
+			return err
+		}
+		time.Sleep(delay)
+		delay *= 2
+	}
+}
+
+func isRetryableRenameError(err error) bool {
+	return errors.Is(err, windows.ERROR_ACCESS_DENIED) ||
+		errors.Is(err, windows.ERROR_SHARING_VIOLATION) ||
+		errors.Is(err, windows.ERROR_LOCK_VIOLATION)
+}
+
+func rename(oldpath, newpath string) error {
 	renameErr := os.Rename(oldpath, newpath)
 	if !errors.Is(renameErr, windows.ERROR_ACCESS_DENIED) && !errors.Is(renameErr, windows.ERROR_SHARING_VIOLATION) {
 		return renameErr
