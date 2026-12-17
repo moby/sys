@@ -1,7 +1,9 @@
 package atomicwriter_test
 
 import (
+	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,25 +15,81 @@ func TestWriteFileStress(t *testing.T) {
 		t.Skip("skipping stress test")
 	}
 
-	fileName := filepath.Join(t.TempDir(), "test_daemon.json")
-	data := []byte(`{
+	const (
+		duration       = 5 * time.Minute
+		workers        = 4
+		filesPerWorker = 10
+	)
+
+	dir := t.TempDir()
+
+	type result struct {
+		count    uint64
+		failures uint64
+		errors   map[string]uint64
+	}
+	results := make([]result, workers)
+
+	start := time.Now()
+	deadline := start.Add(duration)
+
+	var wg sync.WaitGroup
+	for worker := range results {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+
+			r := &results[worker]
+			r.errors = make(map[string]uint64)
+
+			for time.Now().Before(deadline) {
+				fileName := filepath.Join(dir, fmt.Sprintf(
+					"test_daemon_%d_%d.json", worker, r.count%filesPerWorker,
+				))
+				r.count++
+
+				data := fmt.Appendf(nil, `{
   "builder": {
     "gc": {
       "defaultKeepStorage": "20GB",
       "enabled": true
     }
   },
-  "experimental": false
-}`)
+  "experimental": false,
+  "worker": %d,
+  "iteration": %d
+}`, worker, r.count)
 
-	start := time.Now()
-	var count uint64
-	for time.Since(start) < 5*time.Minute {
-		count++
-		if err := atomicwriter.WriteFile(fileName, data, 0o644); err != nil {
-			t.Fatalf("Write failed after %d iterations (%s): %v",
-				count, time.Since(start), err)
-		}
+				if err := atomicwriter.WriteFile(fileName, data, 0o644); err != nil {
+					r.failures++
+					r.errors[err.Error()]++
+
+					if r.failures <= 10 {
+						t.Logf("Worker %d: write failed at iteration %d (%s): %v",
+							worker, r.count, time.Since(start), err)
+					}
+				}
+			}
+		}()
 	}
-	t.Logf("Completed %d iterations in %s", count, time.Since(start))
+	wg.Wait()
+
+	elapsed := time.Since(start)
+	var count, failures uint64
+	for worker, r := range results {
+		count += r.count
+		failures += r.failures
+
+		t.Logf("Worker %d: %d writes, %d succeeded, %d failed",
+			worker, r.count, r.count-r.failures, r.failures)
+	}
+
+	t.Logf("Completed %d writes in %s (%.1f writes/sec)",
+		count, elapsed, float64(count)/elapsed.Seconds())
+	t.Logf("Succeeded: %d; failed: %d (%.4f%% failure rate)",
+		count-failures, failures, 100*float64(failures)/float64(count))
+
+	if failures != 0 {
+		t.Errorf("%d of %d writes failed", failures, count)
+	}
 }
