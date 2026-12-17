@@ -142,6 +142,16 @@ func TestNewInvalid(t *testing.T) {
 			t.Fatalf("Error writing file: %v", err)
 		}
 		fileName := filepath.Join(parentPath, "new-file.txt")
+
+		// Temporarily compare with os.WriteFile's error.
+		writeErr := os.WriteFile(fileName, nil, testMode())
+		t.Logf("os.WriteFile: %T: %v", writeErr, writeErr)
+
+		var errno syscall.Errno
+		if errors.As(writeErr, &errno) {
+			t.Logf("os.WriteFile underlying errno: %d", errno)
+		}
+
 		writer, err := atomicwriter.New(fileName, testMode())
 		if writer != nil {
 			t.Errorf("Should not have created writer")
@@ -172,6 +182,13 @@ func TestNewInvalid(t *testing.T) {
 	})
 	t.Run("invalid destination path", func(t *testing.T) {
 		tmpDir := t.TempDir()
+		resolvedDir, err := filepath.EvalSymlinks(tmpDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("Temporary directory: %q, resolved: %q", tmpDir, resolvedDir)
+		tmpDir = resolvedDir
+
 		fileName := filepath.Join(tmpDir, "test.txt")
 		originalContent := []byte("original content")
 		if err := os.WriteFile(fileName, originalContent, testMode()); err != nil {
@@ -235,6 +252,30 @@ func TestNewInvalid(t *testing.T) {
 				if tc.skip {
 					t.Skip("requires platform-specific path resolution semantics")
 				}
+
+				name := fileName + tc.suffix
+				dir, base := filepath.Split(name)
+
+				t.Logf("Go %s (%s/%s)", runtime.Version(), runtime.GOOS, runtime.GOARCH)
+				t.Logf("Path: %q, parent: %q, base: %q", name, dir, base)
+				t.Logf("Cleaned path: %q", filepath.Clean(name))
+
+				for _, path := range []string{fileName, dir, name} {
+					fi, err := os.Stat(path)
+					if err != nil {
+						t.Logf("Stat(%q): %T: %v", path, err, err)
+					} else {
+						t.Logf("Stat(%q): mode=%v, isDir=%v", path, fi.Mode(), fi.IsDir())
+					}
+
+					fi, err = os.Lstat(path)
+					if err != nil {
+						t.Logf("Lstat(%q): %T: %v", path, err, err)
+					} else {
+						t.Logf("Lstat(%q): mode=%v, isDir=%v", path, fi.Mode(), fi.IsDir())
+					}
+				}
+
 				writer, err := atomicwriter.New(fileName+tc.suffix, testMode())
 				if writer != nil {
 					t.Error("Should not have created writer")

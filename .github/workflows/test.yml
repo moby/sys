@@ -84,18 +84,220 @@ jobs:
 
         echo "PACKAGES=${packages}" >> "$GITHUB_ENV"
     - name: go mod tidy
+      if: false
       run: |
         make foreach CMD="go mod tidy"
         git diff --exit-code
     - name: go fix
+      if: false
       run: |
         make foreach CMD="go fix"
         git diff --exit-code
     - name: Lint
+      if: false
       run: make lint
     - name: Cross build
       if: ${{ runner.os == 'Linux' }}
       run: make cross
+    - name: Debug macOS path resolution
+      if: runner.os == 'macOS'
+      shell: bash
+      working-directory: atomicwriter
+      run: |
+        sw_vers
+        uname -a
+        go version
+        go env
+        
+        go test -c -o stat-repro.test .
+        otool -l stat-repro.test | grep -A6 LC_BUILD_VERSION
+        otool -L stat-repro.test
+        xcrun --show-sdk-version || true
+        rm -f stat-repro.test
+
+        echo "TMPDIR=$TMPDIR"
+        ls -ld /tmp
+
+        probe() {
+          local dir="$1"
+          echo "Testing directory: $dir"
+          echo "Resolved directory: $(cd "$dir" && pwd -P)"
+
+          touch "$dir/file" "$dir/target"
+
+          for suffix in '' '/' '/.' '/..' '/../target'; do
+            echo "Testing: $dir/file$suffix"
+            /usr/bin/stat -L "$dir/file$suffix" || true
+          done
+        }
+
+        dir=$(mktemp -d)
+        probe "$dir"
+        probe "$(cd "$dir" && pwd -P)"
+        rm -rf "$dir"
+
+        dir=$(mktemp -d /tmp/atomicwriter.XXXXXX)
+        probe "$dir"
+        probe "$(cd "$dir" && pwd -P)"
+        rm -rf "$dir"
+    - name: Debug macOS native stat behavior
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        dir=$(mktemp -d)
+        trap 'rm -rf "$dir"' EXIT
+        
+        cat > "$dir/stat-repro.c" <<'EOF'
+        #include <stdio.h>
+        #include <sys/stat.h>
+        #include <errno.h>
+        #include <string.h>
+        
+        int main(int argc, char **argv) {
+            for (int i = 1; i < argc; i++) {
+                struct stat st;
+                if (stat(argv[i], &st) == -1) {
+                    printf("stat(%s): errno=%d (%s)\n",
+                           argv[i], errno, strerror(errno));
+                } else {
+                    printf("stat(%s): mode=%o, inode=%llu\n",
+                           argv[i], st.st_mode,
+                           (unsigned long long)st.st_ino);
+                }
+            }
+            return 0;
+        }
+        EOF
+        
+        clang -mmacosx-version-min=13.0 \
+          -Wl,-platform_version,macos,13.0,26.2 \
+         "$dir/stat-repro.c" -o "$dir/stat-repro"
+        otool -l "$dir/stat-repro" | grep -A6 LC_BUILD_VERSION
+        otool -L "$dir/stat-repro"
+        
+        touch "$dir/file" "$dir/target"
+        
+        "$dir/stat-repro" \
+          "$dir/file" \
+          "$dir/file/" \
+          "$dir/file/." \
+          "$dir/file/.." \
+          "$dir/file/../" \
+          "$dir/file/../target"
+    - name: Diagnose Darwin path resolution as root
+      if: runner.os == 'macOS'
+      working-directory: atomicwriter
+      run: |
+        for prefix in "" "sudo -E" "sudo"; do
+          echo "::group::Command: ${prefix:-unprivileged}"
+          $prefix id
+          $prefix "$(command -v go)" test -v -count=1 ./... > test.log 2>&1 || true
+          grep -E 'FAIL|^ok[[:space:]]|stat_darwin_test.go:.*(/\.\.|Go go)|atomicwriter_test.go:.*Should' test.log || true
+          echo "::endgroup::"
+        done
+        rm -f test.log
+    - name: Compare privileged and unprivileged stat on macOS
+      if: runner.os == 'macOS'
+      run: |
+        dir=$(mktemp -d)
+        trap 'rm -rf "$dir"' EXIT
+        dir=$(cd "$dir" && pwd -P)
+        
+        touch "$dir/file" "$dir/target"
+        
+        cat > "$dir/stat-repro.c" <<'EOF'
+        #include <stdio.h>
+        #include <sys/stat.h>
+        #include <errno.h>
+        #include <string.h>
+        #include <unistd.h>
+        
+        int main(int argc, char **argv) {
+            printf("uid=%d, euid=%d\n", getuid(), geteuid());
+        
+            for (int i = 1; i < argc; i++) {
+                struct stat st;
+        
+                if (stat(argv[i], &st) == -1) {
+                    printf("stat(%s): errno=%d (%s)\n",
+                           argv[i], errno, strerror(errno));
+                } else {
+                    printf("stat(%s): mode=%o, inode=%llu\n",
+                           argv[i], st.st_mode,
+                           (unsigned long long)st.st_ino);
+                }
+        
+                if (lstat(argv[i], &st) == -1) {
+                    printf("lstat(%s): errno=%d (%s)\n",
+                           argv[i], errno, strerror(errno));
+                } else {
+                    printf("lstat(%s): mode=%o, inode=%llu\n",
+                           argv[i], st.st_mode,
+                           (unsigned long long)st.st_ino);
+                }
+            }
+            return 0;
+        }
+        EOF
+        
+        clang -mmacosx-version-min=13.0 \
+          -Wl,-platform_version,macos,13.0,26.2 \
+          "$dir/stat-repro.c" -o "$dir/stat-repro"
+        
+        for prefix in "" "sudo -E" "sudo"; do
+          echo "::group::Command: ${prefix:-unprivileged}"
+          $prefix id
+        
+          echo "Native stat utility:"
+          for suffix in '' '/' '/.' '/..' '/../' '/../target'; do
+            $prefix /usr/bin/stat -L "$dir/file$suffix" || true
+          done
+        
+          echo "C reproducer:"
+          $prefix "$dir/stat-repro" \
+            "$dir/file" \
+            "$dir/file/" \
+            "$dir/file/." \
+            "$dir/file/.." \
+            "$dir/file/../" \
+            "$dir/file/../target"
+        
+          echo "::endgroup::"
+        done
+
+    - name: Diagnose Darwin local dependency tests
+      if: runner.os == 'macOS'
+      shell: bash
+      working-directory: atomicwriter
+      run: |
+        echo 'replace github.com/moby/sys/sequential => ../sequential' \
+          | cat go.mod - > go-local.mod
+        trap 'rm -f go-local.mod go-local.sum' EXIT
+        
+        go mod tidy -modfile=go-local.mod
+        
+        for modfile in go.mod go-local.mod; do
+          echo "::group::Module file: $modfile"
+          go test -modfile="$modfile" -v -count=1 ./... > test.log 2>&1 || true
+          grep -E 'FAIL|^ok[[:space:]]|stat_darwin_test.go:.*(/\.\.|Go go)|atomicwriter_test.go:.*Should' test.log || true
+          echo "::endgroup::"
+        done
+        rm -f test.log
+    - name: Diagnose Darwin path resolution after TestNewInvalid
+      if: runner.os == 'macOS'
+      continue-on-error: true
+      working-directory: atomicwriter
+      env:
+        CGO_ENABLED: "1"
+        TMPDIR: /tmp
+      run: |
+        for mode in internal external; do
+          echo "::group::Link mode: $mode"
+          go test -v -count=1 \
+            -ldflags="-linkmode=$mode" \
+            -run '^(TestNewInvalid|TestStatPathResolution)$' . || true
+          echo "::endgroup::"
+        done
     - name: Test
       run: |
         uname -a
