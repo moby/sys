@@ -188,6 +188,65 @@ func TestNewInvalid(t *testing.T) {
 			t.Errorf("Should produce a 'cannot write to a symbolic link directly' error, but got %[1]T (%[1]v)", err)
 		}
 	})
+	t.Run("symlinked file after path normalization", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("requires Unix symlink resolution semantics")
+		}
+
+		tmpDir := t.TempDir()
+		parentDir := filepath.Join(tmpDir, "parent-dir")
+		subDir := filepath.Join(parentDir, "subdir")
+		if err := os.MkdirAll(subDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+
+		original := filepath.Join(parentDir, "test.txt")
+		if err := os.WriteFile(original, []byte("original"), testMode()); err != nil {
+			t.Fatal(err)
+		}
+
+		linkTarget := filepath.Join(tmpDir, "symlink-target")
+		if err := os.WriteFile(linkTarget, []byte("target"), testMode()); err != nil {
+			t.Fatal(err)
+		}
+
+		destination := filepath.Join(tmpDir, "test.txt")
+		if err := os.Symlink(linkTarget, destination); err != nil {
+			t.Fatal(err)
+		}
+
+		parentLink := filepath.Join(tmpDir, "parent-link")
+		if err := os.Symlink(subDir, parentLink); err != nil {
+			t.Fatal(err)
+		}
+
+		// The original path refers to a regular file, but the cleaned
+		// path refers to a symlink. Do not use filepath.Join, as it
+		// would clean the path before passing it to New.
+		fileName := parentLink + "/../test.txt"
+		writer, err := atomicwriter.New(fileName, testMode())
+		if writer != nil {
+			t.Error("Should not have created writer")
+			t.Cleanup(func() { _ = writer.Close() })
+		}
+		if err == nil || err.Error() != "cannot write to a symbolic link directly" {
+			t.Errorf("Should produce a 'cannot write to a symbolic link directly' error, but got %[1]T (%[1]v)", err)
+		}
+
+		got, err := os.Readlink(destination)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != linkTarget {
+			t.Errorf("Unexpected symlink target: got %q, want %q", got, linkTarget)
+		}
+
+		assertFile(t, original, []byte("original"), testMode())
+		assertFile(t, linkTarget, []byte("target"), testMode())
+		assertFileCount(t, tmpDir, 4)
+		assertFileCount(t, parentDir, 2)
+		assertFileCount(t, subDir, 0)
+	})
 }
 
 func TestWriteFile(t *testing.T) {
