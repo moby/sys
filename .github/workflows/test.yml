@@ -17,13 +17,22 @@ on: [push, pull_request]
 
 jobs:
   test:
+    name: test (${{ matrix.go-version }}, ${{ matrix.platform == 'xcode-27' && 'macos-27' || matrix.platform }})
     permissions:
       contents: read
       id-token: write # needed for CodeCov; https://github.com/codecov/codecov-action/blob/v7.1.1/README.md#using-oidc
     strategy:
       matrix:
         go-version: [1.18.x, oldstable, stable]
-        platform: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, windows-2022, windows-2025, macos-15, macos-26]
+        platform:
+          - ubuntu-22.04
+          - ubuntu-24.04
+          - ubuntu-26.04
+          - windows-2022
+          - windows-2025
+          - macos-15
+          - macos-26
+          - xcode-27 # macOS 27; GitHub now uses Xcode-based runner labels.
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 10 # guardrails timeout for the whole job
     defaults:
@@ -96,7 +105,7 @@ jobs:
         use_oidc: true
 
   codespell:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10 # guardrails timeout for the whole job
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,7 +115,7 @@ jobs:
     - run: codespell
 
   zizmor:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10 # guardrails timeout for the whole job
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
