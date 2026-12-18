@@ -6,13 +6,17 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 )
 
-// parentDir returns the parent directory without cleaning the path,
-// which could hide invalid intermediate path components.
+// parentDir is like [filepath.Dir], but preserves intermediate path
+// components and returns an empty string if path has no directory component.
 func parentDir(path string) string {
 	dir, _ := filepath.Split(path)
+	if trimmed := strings.TrimRight(dir, "/"); trimmed != "" {
+		return trimmed
+	}
 	return dir
 }
 
@@ -34,6 +38,11 @@ func validateParentComponents(path string) error {
 		}
 		if path[start:i] == ".." && start > 0 {
 			parent := path[:start]
+			// Trim trailing separators for consistent error reporting,
+			// without cleaning intermediate path components.
+			if trimmed := strings.TrimRight(parent, "/"); trimmed != "" {
+				parent = trimmed
+			}
 			fi, err := os.Stat(parent)
 			if err != nil {
 				return err
