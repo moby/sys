@@ -10,6 +10,11 @@ import (
 	"strings"
 )
 
+// windows_O_FILE_FLAG_SEQUENTIAL_SCAN matches [golang.org/x/sys/windows.O_FILE_FLAG_SEQUENTIAL_SCAN].
+// Starting in Go 1.26, os.OpenFile supports passing this flag through.
+// Define it locally to avoid a dependency on golang.org/x/sys/windows.
+const windows_O_FILE_FLAG_SEQUENTIAL_SCAN = 0x08000000
+
 // Create is a copy of [os.Create], modified to use sequential file access.
 //
 // It uses the Windows sequential scan file flag. Refer to the [Win32 API
@@ -17,7 +22,7 @@ import (
 //
 // [Win32 API documentation]: https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilea#FILE_FLAG_SEQUENTIAL_SCAN
 func Create(name string) (*os.File, error) {
-	return openFileSequential(name, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o666)
+	return OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o666)
 }
 
 // Open is a copy of [os.Open], modified to use sequential file access.
@@ -27,7 +32,7 @@ func Create(name string) (*os.File, error) {
 //
 // [Win32 API documentation]: https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilea#FILE_FLAG_SEQUENTIAL_SCAN
 func Open(name string) (*os.File, error) {
-	return openFileSequential(name, os.O_RDONLY, 0)
+	return OpenFile(name, os.O_RDONLY, 0)
 }
 
 // OpenFile is a copy of [os.OpenFile], modified to use sequential file access.
@@ -37,7 +42,7 @@ func Open(name string) (*os.File, error) {
 //
 // [Win32 API documentation]: https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilea#FILE_FLAG_SEQUENTIAL_SCAN
 func OpenFile(name string, flag int, perm os.FileMode) (*os.File, error) {
-	return openFileSequential(name, flag, perm)
+	return os.OpenFile(name, flag|windows_O_FILE_FLAG_SEQUENTIAL_SCAN, perm)
 }
 
 // Code below is based on os.CreateTemp in Go stdlib;
@@ -68,7 +73,7 @@ func CreateTemp(dir, pattern string) (*os.File, error) {
 	try := 0
 	for {
 		name := prefix + nextRandom() + suffix
-		f, err := openFileSequential(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		f, err := OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 		if os.IsExist(err) {
 			if try++; try < 10000 {
 				continue
