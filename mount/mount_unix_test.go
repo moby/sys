@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -115,14 +116,13 @@ func TestMountTmpfsOptions(t *testing.T) {
 			}
 			defer ensureUnmount(t, target)
 
-			mounts, err := mountinfo.GetMounts(mountinfo.SingleEntryFilter(target))
+			entry, err := mountinfo.MountOf(target)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(mounts) != 1 {
+			if entry.Mountpoint != target {
 				t.Fatal("Mount point ", target, " not found")
 			}
-			entry := mounts[0]
 			opts := "," + entry.Options + ","
 			if tc.expected != "" && !strings.Contains(opts, ","+tc.expected+",") {
 				t.Fatal("Expected option ", tc.expected, " missing from ", entry.Options)
@@ -240,6 +240,79 @@ func TestRecursiveUnmountTooGreedy(t *testing.T) {
 	}
 }
 
+// TestRecursiveUnmountNotNormalized checks that RecursiveUnmount works when
+// target is not a mount point, and is not an absolute, clean path with all
+// symlinks resolved.
+func TestRecursiveUnmountNotNormalized(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("root required")
+	}
+
+	for _, tc := range []struct {
+		name string
+		// Returns target for RecursiveUnmount; dir is the directory
+		// with submounts.
+		target func(t *testing.T, dir string) string
+	}{
+		{
+			name: "symlink",
+			target: func(t *testing.T, dir string) string {
+				link := dir + "-link"
+				if err := os.Symlink(dir, link); err != nil {
+					t.Fatal(err)
+				}
+				return link
+			},
+		},
+		{
+			name: "relative",
+			target: func(t *testing.T, dir string) string {
+				t.Chdir(path.Dir(dir))
+				return path.Base(dir)
+			},
+		},
+		{
+			name: "not clean",
+			target: func(_ *testing.T, dir string) string {
+				return dir + "/./sub1/..//"
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// t.TempDir may return a path with symlinks (e.g. on macOS
+			// or FreeBSD), while mount points in mount table are real paths.
+			tmp, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := path.Join(tmp, "dir")
+			// Make sure dir itself is not a mount point, or we'll hit
+			// the fast path in RecursiveUnmount.
+			for _, sub := range []string{"sub1", "sub1/subsub", "sub2"} {
+				d := path.Join(dir, sub)
+				if err := os.MkdirAll(d, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := Mount("tmpfs", d, "tmpfs", ""); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = Unmount(d) })
+			}
+
+			if err := RecursiveUnmount(tc.target(t, dir)); err != nil {
+				t.Fatal(err)
+			}
+			mounts, err := mountinfo.GetMounts(mountinfo.PrefixFilter(dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range mounts {
+				t.Errorf("still mounted: %s", m.Mountpoint)
+			}
+		})
+	}
+}
+
 func TestRecursiveUnmountStacked(t *testing.T) {
 	if os.Getuid() != 0 {
 		t.Skip("root required")
@@ -343,7 +416,7 @@ func TestRecursiveUnmountUncovered(t *testing.T) {
 				// The fast path does not unmount a/b uncovered by
 				// unmounting a; the second call does (see the
 				// RecursiveUnmount documentation).
-				for i := 0; i < 2; i++ {
+				for range 2 {
 					if err := RecursiveUnmount(a); err != nil {
 						t.Fatal(err)
 					}
@@ -385,7 +458,6 @@ func TestRecursiveUnmount_SubMountFailsToUnmount(t *testing.T) {
 	// are listed in mountinfo, but since they are unreachable, unmount will fail.
 	toMount := []string{grandChild, child, parent}
 	for _, dir := range toMount {
-		dir := dir
 		if err := Mount("tmpfs", dir, "tmpfs", ""); err != nil {
 			t.Fatal(err)
 		}
