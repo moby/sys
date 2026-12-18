@@ -73,11 +73,14 @@ func validateDestination(fileName string) error {
 //
 // [Win32 API documentation]: https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilea#FILE_FLAG_SEQUENTIAL_SCAN
 func New(filename string, perm os.FileMode) (io.WriteCloser, error) {
-	if err := validateDestination(filename); err != nil {
-		return nil, err
+	if filename == "" {
+		return nil, errors.New("file name is empty")
 	}
 	abspath, err := filepath.Abs(filename)
 	if err != nil {
+		return nil, err
+	}
+	if err := validateDestination(abspath); err != nil {
 		return nil, err
 	}
 
