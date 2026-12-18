@@ -18,8 +18,8 @@ func parseMountTable(filter FilterFunc) ([]*Info, error) {
 	}
 
 	var out []*Info
-	for _, entry := range entries {
-		mountinfo := getMountinfo(&entry)
+	for i := range entries {
+		mountinfo := getMountinfo(&entries[i])
 
 		var skip, stop bool
 		if filter != nil {
