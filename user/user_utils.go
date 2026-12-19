@@ -69,6 +69,16 @@ func (l *limitedFile) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// isNISName reports whether name starts with a prefix reserved for
+// NIS compatibility entries. glibc's NSS files backend excludes such
+// entries when looking up users and groups by name or ID.
+//
+// See https://sourceware.org/git/?p=glibc.git;a=blob;f=nss/nss_files/files-pwd.c;hb=refs/tags/glibc-2.42#l34
+// and https://sourceware.org/git/?p=glibc.git;a=blob;f=nss/nss_files/files-grp.c;hb=refs/tags/glibc-2.42#l34
+func isNISName(name string) bool {
+	return len(name) > 0 && (name[0] == '+' || name[0] == '-')
+}
+
 // userArg is a parsed user argument for [GetExecUser].
 type userArg struct {
 	name      string
@@ -92,8 +102,12 @@ func parseUserArg(name string) (*userArg, error) {
 }
 
 // matches reports whether user u satisfies the argument. Numeric arguments
-// are matched by UID only, others by name.
+// are matched by UID only, others by name. NIS compatibility entries are
+// ignored.
 func (ua *userArg) matches(u User) bool {
+	if isNISName(u.Name) {
+		return false
+	}
 	if ua.isNumeric {
 		return u.Uid == ua.uid
 	}
@@ -123,8 +137,12 @@ func parseGroupArg(name string) (*groupArg, error) {
 }
 
 // matches reports whether group g satisfies the argument. Numeric arguments
-// are matched by GID only, others by name.
+// are matched by GID only, others by name. NIS compatibility entries are
+// ignored.
 func (ag groupArg) matches(g Group) bool {
+	if isNISName(g.Name) {
+		return false
+	}
 	if ag.isNumeric {
 		return g.Gid == ag.gid
 	}

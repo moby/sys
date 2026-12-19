@@ -33,7 +33,7 @@ bob:x:1001:1001::/home/bob:/bin/sh
 	}{
 		{
 			doc:     "nil filter",
-			expName: "+alice",
+			expName: "alice",
 		},
 		{
 			doc:     "lookup by name",
@@ -41,34 +41,34 @@ bob:x:1001:1001::/home/bob:/bin/sh
 			expName: "alice",
 		},
 		{
-			doc:     "leading plus in name",
-			filter:  func(u user.User) bool { return u.Name == "+alice" },
-			expName: "+alice",
+			doc:    "leading plus in name",
+			filter: func(u user.User) bool { return u.Name == "+alice" },
+			expErr: user.ErrNoPasswdEntries,
 		},
 		{
-			doc:     "leading minus in name",
-			filter:  func(u user.User) bool { return u.Name == "-bob" },
-			expName: "-bob",
+			doc:    "leading minus in name",
+			filter: func(u user.User) bool { return u.Name == "-bob" },
+			expErr: user.ErrNoPasswdEntries,
 		},
 		{
-			doc:     "leading plus shadows uid",
+			doc:     "leading plus must not shadow uid",
 			filter:  func(u user.User) bool { return u.Uid == 1000 },
-			expName: "+alice",
+			expName: "alice",
 		},
 		{
-			doc:     "leading minus shadows uid",
+			doc:     "leading minus must not shadow uid",
 			filter:  func(u user.User) bool { return u.Uid == 1001 },
-			expName: "-bob",
+			expName: "bob",
 		},
 		{
-			doc:     "uid with only leading plus entry",
-			filter:  func(u user.User) bool { return u.Uid == 1002 },
-			expName: "+extra",
+			doc:    "uid with only leading plus entry",
+			filter: func(u user.User) bool { return u.Uid == 1002 },
+			expErr: user.ErrNoPasswdEntries,
 		},
 		{
-			doc:     "uid with only leading minus entry",
-			filter:  func(u user.User) bool { return u.Uid == 1003 },
-			expName: "-extra",
+			doc:    "uid with only leading minus entry",
+			filter: func(u user.User) bool { return u.Uid == 1003 },
+			expErr: user.ErrNoPasswdEntries,
 		},
 		{
 			doc:    "missing name",
@@ -117,7 +117,7 @@ bob:x:1001:
 	}{
 		{
 			doc:     "nil filter",
-			expName: "+alice",
+			expName: "alice",
 		},
 		{
 			doc:     "lookup by name",
@@ -125,34 +125,34 @@ bob:x:1001:
 			expName: "alice",
 		},
 		{
-			doc:     "leading plus in name",
-			filter:  func(g user.Group) bool { return g.Name == "+alice" },
-			expName: "+alice",
+			doc:    "leading plus in name",
+			filter: func(g user.Group) bool { return g.Name == "+alice" },
+			expErr: user.ErrNoGroupEntries,
 		},
 		{
-			doc:     "leading minus in name",
-			filter:  func(g user.Group) bool { return g.Name == "-bob" },
-			expName: "-bob",
+			doc:    "leading minus in name",
+			filter: func(g user.Group) bool { return g.Name == "-bob" },
+			expErr: user.ErrNoGroupEntries,
 		},
 		{
-			doc:     "leading plus shadows gid",
+			doc:     "leading plus must not shadow gid",
 			filter:  func(g user.Group) bool { return g.Gid == 1000 },
-			expName: "+alice",
+			expName: "alice",
 		},
 		{
-			doc:     "leading minus shadows gid",
+			doc:     "leading minus must not shadow gid",
 			filter:  func(g user.Group) bool { return g.Gid == 1001 },
-			expName: "-bob",
+			expName: "bob",
 		},
 		{
-			doc:     "gid with only leading plus entry",
-			filter:  func(g user.Group) bool { return g.Gid == 1002 },
-			expName: "+extra",
+			doc:    "gid with only leading plus entry",
+			filter: func(g user.Group) bool { return g.Gid == 1002 },
+			expErr: user.ErrNoGroupEntries,
 		},
 		{
-			doc:     "gid with only leading minus entry",
-			filter:  func(g user.Group) bool { return g.Gid == 1003 },
-			expName: "-extra",
+			doc:    "gid with only leading minus entry",
+			filter: func(g user.Group) bool { return g.Gid == 1003 },
+			expErr: user.ErrNoGroupEntries,
 		},
 		{
 			doc:    "missing name",
