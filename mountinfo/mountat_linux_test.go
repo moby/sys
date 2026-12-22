@@ -232,6 +232,11 @@ func TestVisibleMountAt(t *testing.T) {
 // TestMountAtAllMounts checks that all MountAt implementations agree with
 // MountOf for all (reachable) mount points in the system.
 func TestMountAtAllMounts(t *testing.T) {
+	// MountOf's fallback does not account for hidden mounts, so it
+	// cannot be used as a reference without mount ID support.
+	if !statxMountIDSupported() {
+		t.Skip("requires statx mount ID support")
+	}
 	mounts, err := GetMounts(nil)
 	if err != nil {
 		t.Fatal(err)
