@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -50,6 +51,29 @@ func mountedByMountinfo(path string) (bool, error) {
 	}
 
 	return len(entries) > 0, nil
+}
+
+// mountAtSlow finds the mount which path is the mount point of, by looking
+// for a visible mount whose mount point is the same as normalized path.
+// It returns nil if path is not a mount point.
+func mountAtSlow(path string) (*Info, error) {
+	path, err := normalizePath(path)
+	if err != nil {
+		return nil, err
+	}
+	// Mounts on parent directories are needed to tell if a mount on path
+	// is hidden by one of them.
+	mounts, err := GetMounts(ParentsFilter(path))
+	if err != nil {
+		return nil, err
+	}
+	return visibleMountAt(mounts, path), nil
+}
+
+// isParentDir reports whether dir is a parent directory of path (both must
+// be normalized).
+func isParentDir(dir, path string) bool {
+	return dir != path && (dir == "/" || strings.HasPrefix(path, dir+"/"))
 }
 
 // mountOfByParentsSlow is like mountOfByParents, but does not require path

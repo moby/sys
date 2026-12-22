@@ -21,6 +21,10 @@ func mountOf(_ string) (*Info, error) {
 	return nil, errNotImplemented
 }
 
+func mountAt(_ string) (*Info, error) {
+	return nil, errNotImplemented
+}
+
 func submounts(_ string) ([]*Info, error) {
 	return nil, errNotImplemented
 }

@@ -57,6 +57,29 @@ func mountOf(path string) (*Info, error) {
 	return mountOfByParentsSlow(path)
 }
 
+func mountAt(path string) (*Info, error) {
+	return mountAtSlow(path)
+}
+
+// visibleMountAt returns the visible mount on path, or nil if there is none.
+// The mounts must include all the mounts on path and its parent directories,
+// in the order returned by GetMounts.
+//
+// There are no mount IDs on BSDs, so rely on the order of mounts, which is
+// the order they were mounted in: the last mount on path is the topmost one,
+// and it is visible unless a parent directory of path was mounted over later.
+func visibleMountAt(mounts []*Info, path string) *Info {
+	var res *Info
+	for _, m := range mounts {
+		if m.Mountpoint == path {
+			res = m
+		} else if isParentDir(m.Mountpoint, path) {
+			res = nil // Hides everything under it.
+		}
+	}
+	return res
+}
+
 func submounts(path string) ([]*Info, error) {
 	return submountsByPrefixSlow(path)
 }
