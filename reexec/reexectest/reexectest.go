@@ -42,7 +42,7 @@ const argv0Prefix = "reexectest-"
 
 // argv0Token returns a short (16 hex chars) deterministic argv0 token
 // based on the test's name to prevent collisions.
-func argv0Token(t *testing.T, name string) string {
+func argv0Token(t testing.TB, name string) string {
 	sum := sha256.Sum256([]byte(t.Name() + "\x00" + name))
 	return argv0Prefix + hex.EncodeToString(sum[:8])
 }
@@ -52,7 +52,7 @@ func argv0Token(t *testing.T, name string) string {
 //
 // When Run returns true, callers should return from the test to avoid running
 // the parent branch in the child process.
-func Run(t *testing.T, name string, f func(t *testing.T)) bool {
+func Run[T testing.TB](t T, name string, f func(T)) bool {
 	t.Helper()
 
 	if os.Args[0] != argv0Token(t, name) {
@@ -81,9 +81,9 @@ func Run(t *testing.T, name string, f func(t *testing.T)) bool {
 // Command returns an [*exec.Cmd] configured to re-exec the current test binary
 // as a subprocess for the given test and name.
 //
-// It is a convenience wrapper around [CommandContext] using [testing.T.Context]
+// It is a convenience wrapper around [CommandContext] using [testing.TB.Context]
 // as context.
-func Command(t *testing.T, name string, args ...string) *exec.Cmd {
+func Command(t testing.TB, name string, args ...string) *exec.Cmd {
 	return commandContext(t, t.Context(), name, args...)
 }
 
@@ -102,11 +102,11 @@ func Command(t *testing.T, name string, args ...string) *exec.Cmd {
 // may modify SysProcAttr before starting the command.
 //
 // It is analogous to [exec.CommandContext], but targets the current test binary.
-func CommandContext(t *testing.T, ctx context.Context, name string, args ...string) *exec.Cmd {
+func CommandContext(t testing.TB, ctx context.Context, name string, args ...string) *exec.Cmd {
 	return commandContext(t, ctx, name, args...)
 }
 
-func commandContext(t *testing.T, ctx context.Context, name string, args ...string) *exec.Cmd {
+func commandContext(t testing.TB, ctx context.Context, name string, args ...string) *exec.Cmd {
 	argv0 := argv0Token(t, name)
 	pattern := testRunPattern(t.Name())
 
