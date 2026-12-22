@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -85,7 +86,7 @@ func TestMountAtOvermount(t *testing.T) {
 			if err != nil || info == nil {
 				t.Fatalf("%s(%s): got %+v, %v", name, path, info, err)
 			}
-			if info.Mountpoint != dir || info.Options[:2] != "ro" {
+			if info.Mountpoint != dir || !strings.HasPrefix(info.Options, "ro") {
 				t.Errorf("%s(%s): expected topmost (ro) mount on %s, got %+v", name, path, dir, info)
 			}
 		}
