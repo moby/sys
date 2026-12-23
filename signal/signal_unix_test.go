@@ -42,32 +42,40 @@ func TestCatchAllIgnoreSigUrg(t *testing.T) {
 	signal.CatchAll(sigs)
 	defer signal.StopCatch(sigs)
 
-	err := syscall.Kill(syscall.Getpid(), syscall.SIGURG)
-	if err != nil {
+	if err := syscall.Kill(os.Getpid(), syscall.SIGURG); err != nil {
 		t.Fatal(err)
 	}
-	timer := time.NewTimer(1 * time.Second)
-	defer timer.Stop()
 	select {
-	case <-timer.C:
-	case s := <-sigs:
-		t.Fatalf("expected no signals to be handled, but received %q", s.String())
+	case <-time.After(time.Second):
+	case sig := <-sigs:
+		t.Fatalf("expected no signals, got: %v", sig)
 	}
 }
 
 func TestStopCatch(t *testing.T) {
-	sig := signal.SignalMap["HUP"]
+	sig := syscall.SIGHUP
 	channel := make(chan os.Signal, 1)
 	signal.CatchAll(channel)
-	_ = syscall.Kill(syscall.Getpid(), sig)
-	signalString := <-channel
-	if signalString.String() != sig.String() {
-		t.Errorf("expected: %q, got: %q", sig, signalString)
+	if err := syscall.Kill(syscall.Getpid(), sig); err != nil {
+		signal.StopCatch(channel)
+		t.Fatal(err)
+	}
+	select {
+	case s := <-channel:
+		if s != sig {
+			t.Errorf("expected: %q, got: %q", sig, s)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("timed out waiting for signal")
 	}
 
 	signal.StopCatch(channel)
-	_, ok := <-channel
-	if ok {
-		t.Error("expected: !ok, got: ok")
+	select {
+	case _, ok := <-channel:
+		if ok {
+			t.Error("expected: !ok, got: ok")
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("timed out waiting for channel to close")
 	}
 }
