@@ -1,4 +1,4 @@
-//go:build linux
+//go:build darwin || linux
 
 package signal_test
 
@@ -16,23 +16,24 @@ func TestCatchAll(t *testing.T) {
 	signal.CatchAll(sigs)
 	defer signal.StopCatch(sigs)
 
-	listOfSignals := map[string]string{
-		"CONT": syscall.SIGCONT.String(),
-		"HUP":  syscall.SIGHUP.String(),
-		"CHLD": syscall.SIGCHLD.String(),
-		"ILL":  syscall.SIGILL.String(),
-		"FPE":  syscall.SIGFPE.String(),
-		"CLD":  syscall.SIGCLD.String(),
-	}
-
-	for sigStr := range listOfSignals {
-		if sig, ok := signal.SignalMap[sigStr]; ok {
-			_ = syscall.Kill(syscall.Getpid(), sig)
-			s := <-sigs
-			if s.String() != sig.String() {
-				t.Errorf("expected: %q, got: %q", sig, s)
+	for _, sig := range []syscall.Signal{
+		syscall.SIGHUP,
+		syscall.SIGUSR1,
+		syscall.SIGUSR2,
+	} {
+		t.Run(sig.String(), func(t *testing.T) {
+			if err := syscall.Kill(os.Getpid(), sig); err != nil {
+				t.Fatal(err)
 			}
-		}
+			select {
+			case s := <-sigs:
+				if s != sig {
+					t.Errorf("expected: %v, got: %v", sig, s)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("timed out waiting for %v", sig)
+			}
+		})
 	}
 }
 
