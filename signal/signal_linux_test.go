@@ -1,18 +1,20 @@
 //go:build darwin || linux
 
-package signal
+package signal_test
 
 import (
 	"os"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/moby/sys/signal"
 )
 
 func TestCatchAll(t *testing.T) {
 	sigs := make(chan os.Signal, 1)
-	CatchAll(sigs)
-	defer StopCatch(sigs)
+	signal.CatchAll(sigs)
+	defer signal.StopCatch(sigs)
 
 	listOfSignals := map[string]string{
 		"CONT": syscall.SIGCONT.String(),
@@ -24,11 +26,11 @@ func TestCatchAll(t *testing.T) {
 	}
 
 	for sigStr := range listOfSignals {
-		if signal, ok := SignalMap[sigStr]; ok {
-			_ = syscall.Kill(syscall.Getpid(), signal)
+		if sig, ok := signal.SignalMap[sigStr]; ok {
+			_ = syscall.Kill(syscall.Getpid(), sig)
 			s := <-sigs
-			if s.String() != signal.String() {
-				t.Errorf("expected: %q, got: %q", signal, s)
+			if s.String() != sig.String() {
+				t.Errorf("expected: %q, got: %q", sig, s)
 			}
 		}
 	}
@@ -36,8 +38,8 @@ func TestCatchAll(t *testing.T) {
 
 func TestCatchAllIgnoreSigUrg(t *testing.T) {
 	sigs := make(chan os.Signal, 1)
-	CatchAll(sigs)
-	defer StopCatch(sigs)
+	signal.CatchAll(sigs)
+	defer signal.StopCatch(sigs)
 
 	err := syscall.Kill(syscall.Getpid(), syscall.SIGURG)
 	if err != nil {
@@ -53,16 +55,16 @@ func TestCatchAllIgnoreSigUrg(t *testing.T) {
 }
 
 func TestStopCatch(t *testing.T) {
-	signal := SignalMap["HUP"]
+	sig := signal.SignalMap["HUP"]
 	channel := make(chan os.Signal, 1)
-	CatchAll(channel)
-	_ = syscall.Kill(syscall.Getpid(), signal)
+	signal.CatchAll(channel)
+	_ = syscall.Kill(syscall.Getpid(), sig)
 	signalString := <-channel
-	if signalString.String() != signal.String() {
-		t.Errorf("expected: %q, got: %q", signal, signalString)
+	if signalString.String() != sig.String() {
+		t.Errorf("expected: %q, got: %q", sig, signalString)
 	}
 
-	StopCatch(channel)
+	signal.StopCatch(channel)
 	_, ok := <-channel
 	if ok {
 		t.Error("expected: !ok, got: ok")
