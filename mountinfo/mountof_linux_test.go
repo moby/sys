@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -21,9 +22,7 @@ func mountOfImpls() map[string]func(string) (*Info, error) {
 			return MountOf(path)
 		},
 	}
-	// STATX_MNT_ID requires Linux 5.8+.
-	var st unix.Statx_t
-	if err := unix.Statx(unix.AT_FDCWD, "/", 0, unix.STATX_MNT_ID, &st); err == nil && st.Mask&unix.STATX_MNT_ID != 0 {
+	if statxMountIDSupported() {
 		impls["byID"] = func(path string) (*Info, error) {
 			var st unix.Statx_t
 			if err := unix.Statx(unix.AT_FDCWD, path, unix.AT_NO_AUTOMOUNT, unix.STATX_MNT_ID, &st); err != nil {
@@ -33,6 +32,14 @@ func mountOfImpls() map[string]func(string) (*Info, error) {
 		}
 	}
 	return impls
+}
+
+// statxMountIDSupported reports whether statx supports STATX_MNT_ID
+// (Linux 5.8+).
+func statxMountIDSupported() bool {
+	var st unix.Statx_t
+	err := unix.Statx(unix.AT_FDCWD, "/", 0, unix.STATX_MNT_ID, &st)
+	return err == nil && st.Mask&unix.STATX_MNT_ID != 0
 }
 
 // statxUniqueID returns the unique ID of the mount the path belongs to,
@@ -115,7 +122,7 @@ func TestMountOfOvermount(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if info.Mountpoint != dir || info.Options[:2] != "ro" {
+		if info.Mountpoint != dir || !strings.HasPrefix(info.Options, "ro") {
 			t.Errorf("%s: expected topmost (ro) mount on %s, got %+v", name, dir, info)
 		}
 		if _, err := fn(file); !errors.Is(err, os.ErrNotExist) {
