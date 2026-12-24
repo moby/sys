@@ -11,6 +11,154 @@ import (
 	"github.com/moby/sys/signal"
 )
 
+// TestNotifyFunc verifies that callbacks receive notifications for the
+// registered signals, including catch-all registrations and registrations
+// using the minimum buffer size.
+func TestNotifyFunc(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		sig  []os.Signal
+		buf  int
+		send []syscall.Signal
+	}{
+		{
+			name: "single signal",
+			sig:  []os.Signal{syscall.SIGUSR1},
+			buf:  1,
+			send: []syscall.Signal{syscall.SIGUSR1},
+		},
+		{
+			name: "multiple signals",
+			sig:  []os.Signal{syscall.SIGUSR1, syscall.SIGUSR2},
+			buf:  2,
+			send: []syscall.Signal{syscall.SIGUSR1, syscall.SIGUSR2},
+		},
+		{
+			name: "all signals",
+			buf:  128,
+			send: []syscall.Signal{syscall.SIGUSR1, syscall.SIGUSR2},
+		},
+		{
+			name: "zero buffer",
+			sig:  []os.Signal{syscall.SIGUSR1},
+			send: []syscall.Signal{syscall.SIGUSR1},
+		},
+		{
+			name: "negative buffer",
+			sig:  []os.Signal{syscall.SIGUSR1},
+			buf:  -1,
+			send: []syscall.Signal{syscall.SIGUSR1},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			received := make(chan os.Signal, 1)
+			stop := signal.NotifyFunc(tc.sig, tc.buf, func(sig os.Signal) {
+				// Catch-all registrations may also receive unrelated
+				// signals, including signals used by the Go runtime.
+				if len(tc.sig) == 0 && sig != syscall.SIGUSR1 && sig != syscall.SIGUSR2 {
+					return
+				}
+				received <- sig
+			})
+			defer stop()
+
+			for _, sig := range tc.send {
+				if err := syscall.Kill(os.Getpid(), sig); err != nil {
+					t.Fatal(err)
+				}
+
+				select {
+				case got := <-received:
+					if got != sig {
+						t.Fatalf("expected %v, got %v", sig, got)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatalf("timed out waiting for signal %v", sig)
+				}
+			}
+		})
+	}
+}
+
+// TestNotifyFuncMultipleRegistrations verifies that multiple callbacks can
+// subscribe to the same signal and that stopping one registration does not
+// affect the others.
+func TestNotifyFuncMultipleRegistrations(t *testing.T) {
+	sig := syscall.SIGUSR1
+	first := make(chan os.Signal, 1)
+	second := make(chan os.Signal, 1)
+
+	stopFirst := signal.NotifyFunc([]os.Signal{sig}, 1, func(s os.Signal) {
+		first <- s
+	})
+	defer stopFirst()
+
+	stopSecond := signal.NotifyFunc([]os.Signal{sig}, 1, func(s os.Signal) {
+		second <- s
+	})
+	defer stopSecond()
+
+	send := func() {
+		t.Helper()
+		if err := syscall.Kill(os.Getpid(), sig); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	receive := func(c <-chan os.Signal) {
+		t.Helper()
+		select {
+		case got := <-c:
+			if got != sig {
+				t.Fatalf("expected %v, got %v", sig, got)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for signal")
+		}
+	}
+
+	send()
+	receive(first)
+	receive(second)
+
+	stopFirst()
+
+	send()
+	receive(second)
+
+	select {
+	case got := <-first:
+		t.Fatalf("unexpected signal after stopping: %v", got)
+	default:
+	}
+}
+
+// TestNotifyFuncStopFromCallback verifies that a callback can unregister
+// its own signal notifications without deadlocking.
+func TestNotifyFuncStopFromCallback(t *testing.T) {
+	done := make(chan struct{})
+	stops := make(chan func(), 1)
+
+	stop := signal.NotifyFunc(
+		[]os.Signal{syscall.SIGUSR1}, 1, func(os.Signal) {
+			(<-stops)()
+			close(done)
+		},
+	)
+	defer stop()
+	stops <- stop
+
+	if err := syscall.Kill(os.Getpid(), syscall.SIGUSR1); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for callback to stop")
+	}
+}
+
 func TestCatchAll(t *testing.T) {
 	sigs := make(chan os.Signal, 1)
 	signal.CatchAll(sigs)

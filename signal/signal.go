@@ -8,8 +8,39 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 )
+
+// NotifyFunc registers f to receive notifications of the specified signals.
+// If no signals are provided, f receives notifications of all incoming signals
+// as described by [signal.Notify].
+//
+// Notifications are buffered up to buf, and f is called serially in a
+// separate goroutine. If buf is less than 1, a buffer of 1 is used.
+// Notifications may be dropped if the buffer is full.
+//
+// The returned stop function unregisters the signal notifications and is
+// safe to call multiple times, including concurrently. Any pending
+// notifications are processed before the goroutine exits. The stop
+// function does not wait for f to return and may be called from f.
+func NotifyFunc(sig []os.Signal, buf int, f func(os.Signal)) (stop func()) {
+	c := make(chan os.Signal, max(1, buf))
+	signal.Notify(c, sig...)
+	return notifyFuncWithChannel(c, f)
+}
+
+func notifyFuncWithChannel(c chan os.Signal, f func(os.Signal)) (stop func()) {
+	go func() {
+		for s := range c {
+			f(s)
+		}
+	}()
+
+	return sync.OnceFunc(func() {
+		StopCatch(c)
+	})
+}
 
 // CatchAll catches all signals and relays them to the specified channel.
 // SIGURG is ignored, as it is used by the Go runtime for internal purposes
