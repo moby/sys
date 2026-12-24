@@ -39,6 +39,14 @@ func TestNotifyFunc(t *testing.T) {
 			send: []syscall.Signal{syscall.SIGUSR1, syscall.SIGUSR2},
 		},
 		{
+			// SIGURG is excluded from catch-all registrations but must
+			// still be supported when explicitly requested.
+			name: "explicit SIGURG",
+			sig:  []os.Signal{syscall.SIGURG},
+			buf:  1,
+			send: []syscall.Signal{syscall.SIGURG},
+		},
+		{
 			name: "zero buffer",
 			sig:  []os.Signal{syscall.SIGUSR1},
 			send: []syscall.Signal{syscall.SIGUSR1},
@@ -77,6 +85,28 @@ func TestNotifyFunc(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestNotifyFuncIgnoreSigUrg verifies that catch-all registrations
+// exclude SIGURG, which is used internally by the Go runtime.
+func TestNotifyFuncIgnoreSigUrg(t *testing.T) {
+	received := make(chan os.Signal, 1)
+	stop := signal.NotifyFunc(nil, 1, func(sig os.Signal) {
+		if sig == syscall.SIGURG {
+			received <- sig
+		}
+	})
+	defer stop()
+
+	if err := syscall.Kill(os.Getpid(), syscall.SIGURG); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case sig := <-received:
+		t.Fatalf("unexpected signal: %v", sig)
+	case <-time.After(time.Second):
 	}
 }
 

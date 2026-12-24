@@ -13,8 +13,8 @@ import (
 )
 
 // NotifyFunc registers f to receive notifications of the specified signals.
-// If no signals are provided, f receives notifications of all incoming signals
-// as described by [signal.Notify].
+// If no signals are provided, signals are registered as described by
+// [CatchAll]. Otherwise, signals are registered using [signal.Notify].
 //
 // Notifications are buffered up to buf, and f is called serially in a
 // separate goroutine. If buf is less than 1, a buffer of 1 is used.
@@ -26,7 +26,16 @@ import (
 // function does not wait for f to return and may be called from f.
 func NotifyFunc(sig []os.Signal, buf int, f func(os.Signal)) (stop func()) {
 	c := make(chan os.Signal, max(1, buf))
-	signal.Notify(c, sig...)
+	if len(sig) == 0 {
+		// Since Go 1.14, the runtime uses SIGURG for asynchronous
+		// preemption. Exclude it from catch-all registrations to avoid
+		// spurious callbacks and consuming buffer space.
+		// See https://github.com/golang/go/issues/24543.
+		CatchAll(c)
+	} else {
+		signal.Notify(c, sig...)
+	}
+
 	return notifyFuncWithChannel(c, f)
 }
 
