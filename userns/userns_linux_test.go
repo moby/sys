@@ -32,3 +32,14 @@ func TestUIDMapInUserNS(t *testing.T) {
 		}
 	}
 }
+
+func FuzzUIDMapInUserNS(f *testing.F) {
+	f.Add("")
+	f.Add("0 0 4294967295")
+	f.Add("0 100000 65536")
+	f.Add("invalid")
+
+	f.Fuzz(func(t *testing.T, uidmap string) {
+		_ = uidMapInUserNS(uidmap)
+	})
+}
