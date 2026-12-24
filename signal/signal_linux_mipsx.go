@@ -13,8 +13,7 @@ const (
 	sigrtmax = 127
 )
 
-// SignalMap is a map of Linux signals.
-var SignalMap = map[string]syscall.Signal{
+var signalMap = map[string]syscall.Signal{
 	"ABRT":     unix.SIGABRT,
 	"ALRM":     unix.SIGALRM,
 	"BUS":      unix.SIGBUS,

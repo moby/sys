@@ -14,10 +14,10 @@ const (
 	SIGPIPE  = syscall.Signal(0xff)
 )
 
-// SignalMap is a map of "supported" signals. As per the comment in GOLang's
-// ztypes_windows.go: "More invented values for signals". Windows doesn't
-// really support signals in any way, shape or form that Unix does.
-var SignalMap = map[string]syscall.Signal{
+// signalMap includes synthetic signal values defined by Go on Windows,
+// supplemented with Linux signal values for compatibility with Linux
+// containers. These mappings do not imply native support for these signals.
+var signalMap = map[string]syscall.Signal{
 	"ABRT": syscall.Signal(windows.SIGABRT),
 	"ALRM": syscall.Signal(windows.SIGALRM),
 	"BUS":  syscall.Signal(windows.SIGBUS),

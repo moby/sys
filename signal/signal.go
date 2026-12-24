@@ -11,6 +11,22 @@ import (
 	"syscall"
 )
 
+// SignalMap maps signal names to their corresponding numeric values.
+// Names are uppercase and omit the "SIG" prefix (for example, "TERM"
+// instead of "SIGTERM").
+//
+// The available names and their numeric values are platform-dependent.
+// Multiple names may map to the same value, such as "ABRT" and "IOT".
+// On unsupported platforms, the map is empty.
+//
+// The map may include signals that cannot be caught or delivered on the
+// current platform, as well as synthetic values for compatibility with
+// other platforms. In particular, Windows includes mappings for Unix
+// signals to support interaction with Linux containers.
+//
+// Callers should treat this map as read-only.
+var SignalMap map[string]syscall.Signal = signalMap
+
 // CatchAll catches all signals and relays them to the specified channel.
 // SIGURG is ignored, as it is used by the Go runtime for internal purposes
 // (see https://github.com/golang/go/issues/24543).

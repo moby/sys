@@ -6,5 +6,5 @@ import (
 	"syscall"
 )
 
-// SignalMap is an empty map of signals for unsupported platform.
-var SignalMap = map[string]syscall.Signal{}
+// signalMap is empty on platforms for which no signal mappings are defined.
+var signalMap = map[string]syscall.Signal{}
