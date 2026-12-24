@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -327,5 +328,79 @@ func TestRunPatternSpecialNames(t *testing.T) {
 			}
 			assertOutput(t, out, expected)
 		})
+	}
+}
+
+// BenchmarkRun verifies reexec behavior when used from a benchmark.
+func BenchmarkRun(b *testing.B) {
+	if reexectest.Run(b, "child", func(b *testing.B) {
+		want := []string{"hello", "-flag", "-test.bench=bogus"}
+		if got := os.Args[1:]; !reflect.DeepEqual(got, want) {
+			b.Fatalf("args: got %q, want %q", got, want)
+		}
+		fmt.Println("child-ok")
+	}) {
+		return
+	}
+
+	for b.Loop() {
+		cmd := reexectest.Command(b, "child", "hello", "-flag", "-test.bench=bogus")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			b.Fatalf("command failed: %v\n%s", err, out)
+		}
+		if strings.Count(string(out), "child-ok\n") != 1 {
+			b.Fatalf("expected child handler to run exactly once: %s", out)
+		}
+	}
+}
+
+// BenchmarkRunWrapped verifies that benchmarks are recognized even
+// when wrapped in a type that only exposes testing.TB methods.
+func BenchmarkRunWrapped(b *testing.B) {
+	type wrappedBenchmark struct{ testing.TB }
+	bb := wrappedBenchmark{b}
+
+	if reexectest.Run(bb, "child", func(b wrappedBenchmark) {
+		fmt.Println("child-ok")
+	}) {
+		return
+	}
+
+	for b.Loop() {
+		cmd := reexectest.Command(bb, "child")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			b.Fatalf("command failed: %v\n%s", err, out)
+		}
+		if strings.Count(string(out), "child-ok\n") != 1 {
+			b.Fatalf("expected child handler to run exactly once: %s", out)
+		}
+	}
+}
+
+// TestBenchmarkRun verifies benchmark support during regular test runs.
+func TestBenchmarkRun(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Use exec.CommandContext directly because reexectest.Command would
+	// select the current test instead of the benchmarks.
+	cmd := exec.CommandContext(t.Context(), exe,
+		"-test.run=^$",
+		"-test.bench=^BenchmarkRun(Wrapped)?$",
+		"-test.benchtime=1x",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("benchmark failed: %v\n%s", err, out)
+	}
+	for _, name := range []string{"BenchmarkRun", "BenchmarkRunWrapped"} {
+		pattern := `(?m)^` + name + `(-[0-9]+)?\s+`
+		if !regexp.MustCompile(pattern).Match(out) {
+			t.Errorf("benchmark %q did not run: %s", name, out)
+		}
 	}
 }
