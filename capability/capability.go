@@ -5,7 +5,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-// Package capability provides utilities for manipulating POSIX capabilities.
+// Package capability provides utilities for manipulating Linux capabilities.
 package capability
 
 type Capabilities interface {
