@@ -1,6 +1,9 @@
-// Package symlink implements [FollowSymlinkInScope] which is an extension
-// of [path/filepath.EvalSymlinks], as well as a Windows long-path aware
-// version of [path/filepath.EvalSymlinks] from the Go standard library.
+// Package symlink provides utilities for scoped symbolic link resolution
+// and Windows long-path support.
+//
+// [FollowSymlinkInScope] extends [path/filepath.EvalSymlinks] by constraining
+// symbolic link resolution to a specified root. The package also provides
+// a Windows long-path aware version of [path/filepath.EvalSymlinks].
 //
 // The code from [path/filepath.EvalSymlinks] has been adapted in fs.go.
 // Read the [LICENSE.BSD] file that governs fs.go and [LICENSE.APACHE] for

@@ -1,5 +1,5 @@
-// Package signal provides helper functions for dealing with signals across
-// various operating systems.
+// Package signal provides utilities for handling operating system signals
+// across platforms.
 package signal
 
 import (

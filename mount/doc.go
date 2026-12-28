@@ -1,4 +1,5 @@
-// Package mount provides a set of functions to mount and unmount mounts.
+// Package mount provides utilities for mounting and unmounting filesystems.
 //
-// Currently it supports Linux. For historical reasons, there is also some support for FreeBSD.
+// The package supports Linux and, for historical reasons, has limited
+// support for FreeBSD.
 package mount

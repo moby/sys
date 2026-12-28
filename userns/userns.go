@@ -1,5 +1,5 @@
-// Package userns provides utilities to detect whether we are currently running
-// in a Linux user namespace.
+// Package userns provides utilities to detect if a process is running in
+// a Linux user namespace.
 //
 // This code was migrated from [libcontainer/runc], which based its implementation
 // on code from [lcx/incus].
