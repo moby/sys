@@ -1,8 +1,8 @@
 module github.com/moby/sys/mount
 
-go 1.18
+go 1.24
 
 require (
-	github.com/moby/sys/mountinfo v0.7.3
-	golang.org/x/sys v0.1.0
+	github.com/moby/sys/mountinfo v0.8.0
+	golang.org/x/sys v0.20.0
 )

@@ -65,6 +65,13 @@ func TestSubtreePrivate(t *testing.T) {
 	if err := MakePrivate(targetDir); err != nil {
 		t.Fatal(err)
 	}
+	mi := mountOf(t, targetDir)
+	if id, ok := mi.PeerGroup(); ok {
+		t.Fatalf("%q should not be shared, but is (peer group %d)", targetDir, id)
+	}
+	if id, ok := mi.Master(); ok {
+		t.Fatalf("%q should not be a slave, but is (master %d)", targetDir, id)
+	}
 	defer func() {
 		if err := Unmount(targetDir); err != nil {
 			t.Fatal(err)
@@ -158,6 +165,20 @@ func TestSubtreeShared(t *testing.T) {
 		}
 	}()
 
+	// check that both mounts are shared, and are in the same peer group
+	sourceGroup, ok := mountOf(t, sourceDir).PeerGroup()
+	if !ok {
+		t.Fatalf("%q should be shared, but is not", sourceDir)
+	}
+	targetGroup, ok := mountOf(t, targetDir).PeerGroup()
+	if !ok {
+		t.Fatalf("%q should be shared, but is not", targetDir)
+	}
+	if sourceGroup != targetGroup {
+		t.Fatalf("expected %q and %q to be in the same peer group, got %d and %d",
+			sourceDir, targetDir, sourceGroup, targetGroup)
+	}
+
 	// mount in an outside path to a mounted path inside the target
 	if err := Mount(outsideDir, path.Join(targetDir, "a"), "none", "bind,rw"); err != nil {
 		t.Fatal(err)
@@ -241,6 +262,19 @@ func TestSubtreeSharedSlave(t *testing.T) {
 	if err := MakeSlave(targetDir); err != nil {
 		t.Fatal(err)
 	}
+	// check that the target is a slave of the source's peer group,
+	// and is not shared
+	sourceGroup, ok := mountOf(t, sourceDir).PeerGroup()
+	if !ok {
+		t.Fatalf("%q should be shared, but is not", sourceDir)
+	}
+	mi := mountOf(t, targetDir)
+	if master, ok := mi.Master(); !ok || master != sourceGroup {
+		t.Fatalf("%q should be a slave of peer group %d, got %d, %v", targetDir, sourceGroup, master, ok)
+	}
+	if id, ok := mi.PeerGroup(); ok {
+		t.Fatalf("%q should not be shared, but is (peer group %d)", targetDir, id)
+	}
 	defer func() {
 		if err := Unmount(targetDir); err != nil {
 			t.Fatal(err)
@@ -306,6 +340,10 @@ func TestSubtreeUnbindable(t *testing.T) {
 			t.Fatal(err)
 		}
 	}()
+
+	if !mountOf(t, sourceDir).Unbindable() {
+		t.Fatalf("%q should be unbindable, but is not", sourceDir)
+	}
 
 	// then attempt to mount it to target. It should fail
 	if err := Mount(sourceDir, targetDir, "none", "bind,rw"); err != nil && !errors.Is(err, unix.EINVAL) {
