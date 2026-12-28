@@ -1,6 +1,7 @@
 package atomicwriter_test
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -12,6 +13,49 @@ import (
 	"github.com/moby/sys/atomicwriter"
 	"golang.org/x/sys/windows"
 )
+
+// TestAtomicWriterRenameCanceled verifies that cancellation stops rename
+// retries without modifying the source or destination.
+func TestAtomicWriterRenameCanceled(t *testing.T) {
+	dir := t.TempDir()
+	srcPath := filepath.Join(dir, "src.txt")
+	dstPath := filepath.Join(dir, "dst.txt")
+	srcContent := []byte("new")
+	dstContent := []byte("old")
+
+	if err := os.WriteFile(srcPath, srcContent, testMode()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dstPath, dstContent, testMode()); err != nil {
+		t.Fatal(err)
+	}
+
+	path, err := windows.UTF16PtrFromString(atomicwriter.ExtendedPath(dstPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h, err := windows.CreateFile(path, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := windows.CloseHandle(h); err != nil {
+			t.Error(err)
+		}
+	})
+
+	ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
+	defer cancel()
+
+	if err := atomicwriter.AtomicWriterRename(ctx, srcPath, dstPath); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Expected context.DeadlineExceeded, got %v", err)
+	}
+
+	assertFile(t, srcPath, srcContent, testMode())
+	assertFile(t, dstPath, dstContent, testMode())
+	assertFileCount(t, dir, 2)
+}
 
 func TestWriteFileRetriesRename(t *testing.T) {
 	dir := t.TempDir()

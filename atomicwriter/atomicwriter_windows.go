@@ -1,6 +1,7 @@
 package atomicwriter
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -38,7 +39,7 @@ func validateParentComponents(string) error {
 //
 // Transient Windows rename errors are retried with exponential backoff
 // to accommodate processes that briefly hold the source or destination open.
-func atomicwriterRename(oldpath, newpath string) error {
+func atomicwriterRename(ctx context.Context, oldpath, newpath string) error {
 	const (
 		maxAttempts  = 5
 		initialDelay = 100 * time.Millisecond
@@ -46,11 +47,21 @@ func atomicwriterRename(oldpath, newpath string) error {
 
 	delay := initialDelay
 	for attempt := 1; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		err := rename(oldpath, newpath)
 		if err == nil || attempt == maxAttempts || !isRetryableRenameError(err) {
 			return err
 		}
-		time.Sleep(delay)
+
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
 		delay *= 2
 	}
 }

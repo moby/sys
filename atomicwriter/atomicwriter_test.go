@@ -2,6 +2,7 @@ package atomicwriter_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -58,6 +59,80 @@ func assertFileCount(t *testing.T, directory string, expected int) []os.DirEntry
 	return files
 }
 
+func TestNewWithContext(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		cancelBefore string
+	}{
+		{name: "success"},
+		{name: "cancel before new", cancelBefore: "new"},
+		{name: "cancel before write", cancelBefore: "write"},
+		{name: "cancel before close", cancelBefore: "close"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			tmpDir := t.TempDir()
+			fileName := filepath.Join(tmpDir, "test.txt")
+			originalContent := []byte("original content")
+			newContent := []byte("new content")
+			if err := os.WriteFile(fileName, originalContent, testMode()); err != nil {
+				t.Fatal(err)
+			}
+
+			if tc.cancelBefore == "new" {
+				cancel()
+			}
+			writer, err := atomicwriter.NewWithContext(ctx, fileName, testMode())
+			if tc.cancelBefore == "new" {
+				if writer != nil {
+					t.Error("Should not have created writer")
+					_ = writer.Close()
+				}
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("Expected context.Canceled, got %v", err)
+				}
+				assertFile(t, fileName, originalContent, testMode())
+				assertFileCount(t, tmpDir, 1)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if tc.cancelBefore == "write" {
+				cancel()
+			}
+			n, err := writer.Write(newContent)
+			if tc.cancelBefore == "write" {
+				if n != 0 || !errors.Is(err, context.Canceled) {
+					t.Errorf("Write() = (%d, %v), want (0, context.Canceled)", n, err)
+				}
+			} else if err != nil || n != len(newContent) {
+				t.Errorf("Write() = (%d, %v), want (%d, nil)", n, err, len(newContent))
+			}
+
+			if tc.cancelBefore == "close" {
+				cancel()
+			}
+			err = writer.Close()
+			if tc.cancelBefore != "" {
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("Expected context.Canceled, got %v", err)
+				}
+				assertFile(t, fileName, originalContent, testMode())
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertFile(t, fileName, newContent, testMode())
+			}
+			assertFileCount(t, tmpDir, 1)
+		})
+	}
+}
+
 func TestNew(t *testing.T) {
 	for _, tc := range []string{"normal", "symlinked"} {
 		tmpDir := t.TempDir()
@@ -95,7 +170,7 @@ func TestNew(t *testing.T) {
 						t.Run(tc.name, func(t *testing.T) {
 							writer, err := atomicwriter.New(fileName, tc.perm)
 							if err != nil {
-								t.Fatalf("Error creating new atomicwriter: %v", err)
+								t.Fatalf("Error creating new writer: %v", err)
 							}
 							if writer == nil {
 								t.Fatal("Writer is nil")
@@ -553,7 +628,7 @@ func TestAtomicWriterRename(t *testing.T) {
 			t.Fatalf("Error writing source file: %v", err)
 		}
 
-		if err := atomicwriter.AtomicWriterRename(srcPath, dstPath); err != nil {
+		if err := atomicwriter.AtomicWriterRename(t.Context(), srcPath, dstPath); err != nil {
 			t.Fatalf("Error renaming file: %v", err)
 		}
 
@@ -575,7 +650,7 @@ func TestAtomicWriterRename(t *testing.T) {
 			t.Fatalf("Error writing destination file: %v", err)
 		}
 
-		if err := atomicwriter.AtomicWriterRename(srcPath, dstPath); err != nil {
+		if err := atomicwriter.AtomicWriterRename(t.Context(), srcPath, dstPath); err != nil {
 			t.Fatalf("Error renaming file: %v", err)
 		}
 
@@ -589,13 +664,39 @@ func TestAtomicWriterRename(t *testing.T) {
 		srcPath := filepath.Join(tmpDir, "missing.txt")
 		dstPath := filepath.Join(tmpDir, "dst.txt")
 
-		err := atomicwriter.AtomicWriterRename(srcPath, dstPath)
+		err := atomicwriter.AtomicWriterRename(t.Context(), srcPath, dstPath)
 		if !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("Should produce a 'not found' error, but got %[1]T (%[1]v)", err)
 		}
 		if _, err := os.Stat(dstPath); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("Destination should not exist, got err: %v", err)
 		}
+	})
+	t.Run("canceled context", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		srcPath := filepath.Join(tmpDir, "src.txt")
+		dstPath := filepath.Join(tmpDir, "dst.txt")
+		srcContent := []byte("source content")
+		dstContent := []byte("original content")
+		fileMode := testMode()
+
+		if err := os.WriteFile(srcPath, srcContent, fileMode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dstPath, dstContent, fileMode); err != nil {
+			t.Fatal(err)
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		if err := atomicwriter.AtomicWriterRename(ctx, srcPath, dstPath); !errors.Is(err, context.Canceled) {
+			t.Errorf("Expected context.Canceled, got %v", err)
+		}
+
+		assertFile(t, srcPath, srcContent, fileMode)
+		assertFile(t, dstPath, dstContent, fileMode)
+		assertFileCount(t, tmpDir, 2)
 	})
 }
 

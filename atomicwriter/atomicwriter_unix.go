@@ -3,6 +3,7 @@
 package atomicwriter
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -56,6 +57,9 @@ func validateParentComponents(path string) error {
 	return nil
 }
 
-func atomicwriterRename(oldpath, newpath string) error {
+func atomicwriterRename(ctx context.Context, oldpath, newpath string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return os.Rename(oldpath, newpath)
 }

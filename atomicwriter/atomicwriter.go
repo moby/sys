@@ -3,6 +3,7 @@
 package atomicwriter
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -72,6 +73,19 @@ func validateDestination(fileName string) error {
 //
 // [Win32 API documentation]: https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilea#FILE_FLAG_SEQUENTIAL_SCAN
 func New(filename string, perm os.FileMode) (*Writer, error) {
+	return NewWithContext(context.Background(), filename, perm)
+}
+
+// NewWithContext is like [New], but associates the writer with ctx.
+// If cancellation is observed before committing the file, Close
+// discards the temporary file and returns the context error.
+//
+// Cancellation does not interrupt ongoing filesystem operations.
+// The caller must still call Close to release resources.
+func NewWithContext(ctx context.Context, filename string, perm os.FileMode) (*Writer, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := validateDestination(filename); err != nil {
 		return nil, err
 	}
@@ -95,6 +109,7 @@ func New(filename string, perm os.FileMode) (*Writer, error) {
 		return nil, err
 	}
 	return &Writer{
+		ctx:  ctx,
 		f:    f,
 		fn:   abspath,
 		perm: perm,
@@ -127,6 +142,7 @@ var _ io.WriteCloser = (*Writer)(nil)
 // Writing and closing concurrently is not allowed.
 // The zero value of Writer is not usable; use [New] to create one.
 type Writer struct {
+	ctx      context.Context
 	f        *os.File
 	fn       string
 	writeErr error
@@ -135,6 +151,9 @@ type Writer struct {
 }
 
 func (w *Writer) Write(dt []byte) (int, error) {
+	if err := w.ctx.Err(); err != nil {
+		return 0, err
+	}
 	w.written = true
 	n, err := w.f.Write(dt)
 	if err != nil {
@@ -149,6 +168,11 @@ func (w *Writer) Close() (retErr error) {
 			retErr = err
 		}
 	}()
+
+	if err := w.ctx.Err(); err != nil {
+		_ = w.f.Close()
+		return err
+	}
 
 	// Discard the temporary file if nothing was written or write failed.
 	if w.writeErr != nil || !w.written {
@@ -165,7 +189,7 @@ func (w *Writer) Close() (retErr error) {
 	if err := os.Chmod(w.f.Name(), w.perm); err != nil {
 		return err
 	}
-	return atomicwriterRename(w.f.Name(), w.fn)
+	return atomicwriterRename(w.ctx, w.f.Name(), w.fn)
 }
 
 // WriteSet is used to atomically write a set
