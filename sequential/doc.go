@@ -1,4 +1,4 @@
-// Package sequential provides functions for opening files for sequential
+// Package sequential provides utilities for opening files for sequential
 // access on Windows.
 //
 // On Windows, files are opened with the FILE_FLAG_SEQUENTIAL_SCAN flag
