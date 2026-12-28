@@ -1,4 +1,10 @@
-// Package devices provides some helper functions for constructing device
-// configurations for runc. These are exclusively used by higher-level runtimes
-// that need to configure runc's device list based on existing devices.
+// Package devices provides utilities for discovering Linux devices
+// and constructing device configurations.
+//
+// It is intended for use by container engines and other software
+// that construct container device configurations based on existing
+// host devices.
+//
+// The package originated in runc's libcontainer/devices package
+// and was moved to allow its use without a dependency on runc.
 package devices
