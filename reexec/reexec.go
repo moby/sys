@@ -1,5 +1,5 @@
-// Package reexec implements a BusyBox-style “multi-call binary” re-execution
-// pattern for Go programs.
+// Package reexec provides utilities for re-executing Go programs as
+// BusyBox-style multi-call binaries.
 //
 // Callers register named entrypoints through [Register]. When the current
 // process starts, [Init] compares filepath.Base(os.Args[0]) against the set of
