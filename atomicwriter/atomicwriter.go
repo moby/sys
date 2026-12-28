@@ -3,6 +3,7 @@
 package atomicwriter
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -61,18 +62,30 @@ func validateDestination(fileName string) error {
 	}
 }
 
-// New returns a WriteCloser so that writing to it writes to a
-// temporary file and closing it atomically changes the temporary file to
-// destination path. Writing and closing concurrently is not allowed.
-// NOTE: umask is not considered for the file's permissions.
+// New creates a [Writer] that writes to a temporary file and atomically
+// replaces the destination file when successfully closed.
+// The umask is not applied to perm.
 //
 // New uses [sequential.CreateTemp] to use sequential file access on Windows,
-// avoiding depleting the standby list un-necessarily. On Linux, this equates to
+// avoiding depleting the standby list unnecessarily. On Linux, this equates to
 // a regular [os.CreateTemp]. Refer to the [Win32 API documentation] for details
 // on sequential file access.
 //
 // [Win32 API documentation]: https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilea#FILE_FLAG_SEQUENTIAL_SCAN
-func New(filename string, perm os.FileMode) (io.WriteCloser, error) {
+func New(filename string, perm os.FileMode) (*Writer, error) {
+	return NewWithContext(context.Background(), filename, perm)
+}
+
+// NewWithContext is like [New], but associates the writer with ctx.
+// If cancellation is observed before committing the file, Close
+// discards the temporary file and returns the context error.
+//
+// Cancellation does not interrupt ongoing filesystem operations.
+// The caller must still call Close to release resources.
+func NewWithContext(ctx context.Context, filename string, perm os.FileMode) (*Writer, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := validateDestination(filename); err != nil {
 		return nil, err
 	}
@@ -95,7 +108,8 @@ func New(filename string, perm os.FileMode) (io.WriteCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &atomicFileWriter{
+	return &Writer{
+		ctx:  ctx,
 		f:    f,
 		fn:   abspath,
 		perm: perm,
@@ -121,7 +135,14 @@ func WriteFile(filename string, data []byte, perm os.FileMode) error {
 	return f.Close()
 }
 
-type atomicFileWriter struct {
+var _ io.WriteCloser = (*Writer)(nil)
+
+// Writer implements [io.WriteCloser] for atomic file writes.
+//
+// Writing and closing concurrently is not allowed.
+// The zero value of Writer is not usable; use [New] to create one.
+type Writer struct {
+	ctx      context.Context
 	f        *os.File
 	fn       string
 	writeErr error
@@ -129,7 +150,10 @@ type atomicFileWriter struct {
 	perm     os.FileMode
 }
 
-func (w *atomicFileWriter) Write(dt []byte) (int, error) {
+func (w *Writer) Write(dt []byte) (int, error) {
+	if err := w.ctx.Err(); err != nil {
+		return 0, err
+	}
 	w.written = true
 	n, err := w.f.Write(dt)
 	if err != nil {
@@ -138,12 +162,17 @@ func (w *atomicFileWriter) Write(dt []byte) (int, error) {
 	return n, err
 }
 
-func (w *atomicFileWriter) Close() (retErr error) {
+func (w *Writer) Close() (retErr error) {
 	defer func() {
 		if err := os.Remove(w.f.Name()); !errors.Is(err, os.ErrNotExist) && retErr == nil {
 			retErr = err
 		}
 	}()
+
+	if err := w.ctx.Err(); err != nil {
+		_ = w.f.Close()
+		return err
+	}
 
 	// Discard the temporary file if nothing was written or write failed.
 	if w.writeErr != nil || !w.written {
@@ -160,7 +189,7 @@ func (w *atomicFileWriter) Close() (retErr error) {
 	if err := os.Chmod(w.f.Name(), w.perm); err != nil {
 		return err
 	}
-	return atomicwriterRename(w.f.Name(), w.fn)
+	return atomicwriterRename(w.ctx, w.f.Name(), w.fn)
 }
 
 // WriteSet is used to atomically write a set
