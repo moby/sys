@@ -1,0 +1,24 @@
+name: Bug report
+description: Report a bug in one of the modules
+body:
+  - type: input
+    attributes:
+      label: Module and version
+      description: Which module and version are affected?
+      placeholder: github.com/moby/sys/mountinfo@v0.31.0
+    validations:
+      required: true
+
+  - type: textarea
+    attributes:
+      label: Description
+      description: Describe the problem, expected behavior, and steps to reproduce it.
+    validations:
+      required: true
+
+  - type: textarea
+    attributes:
+      label: Environment
+      description: Include the Go version, operating system, architecture, and any other relevant information.
+    validations:
+      required: false
