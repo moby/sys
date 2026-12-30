@@ -4,16 +4,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const (
-	// ptypes is the set propagation types.
-	ptypes = unix.MS_SHARED | unix.MS_PRIVATE | unix.MS_SLAVE | unix.MS_UNBINDABLE
-
-	// pflags is the full set valid flags for a change propagation call.
-	pflags = ptypes | unix.MS_REC | unix.MS_SILENT
-
-	// broflags is the combination of bind and read only
-	broflags = unix.MS_BIND | unix.MS_RDONLY
-)
+// broflags is the combination of bind and read only.
+const broflags = unix.MS_BIND | unix.MS_RDONLY
 
 // isremount returns true if either device name or flags identify a remount request, false otherwise.
 func isremount(device string, flags uintptr) bool {
@@ -27,42 +19,45 @@ func isremount(device string, flags uintptr) bool {
 	}
 }
 
-func mount(device, target, mType string, flags uintptr, data string) error {
-	oflags := flags &^ ptypes
+// mount mounts device on target. Propagation options are passed separately in
+// propFlags and applied in a second mount(2) call, because MS_REC in flags
+// requests a recursive bind (rbind) whereas MS_REC in propFlags requests a
+// recursive propagation change (e.g. rprivate).
+func mount(device, target, mType string, flags, propFlags uintptr, data string) error {
 	if !isremount(device, flags) || data != "" {
 		// Initial call applying all non-propagation flags for mount
 		// or remount with changed data
-		if err := unix.Mount(device, target, mType, oflags, data); err != nil {
+		if err := unix.Mount(device, target, mType, flags, data); err != nil {
 			return &mountError{
 				op:     "mount",
 				source: device,
 				target: target,
-				flags:  oflags,
+				flags:  flags,
 				data:   data,
 				err:    err,
 			}
 		}
 	}
 
-	if flags&ptypes != 0 {
+	if propFlags != 0 {
 		// Change the propagation type.
-		if err := unix.Mount("", target, "", flags&pflags, ""); err != nil {
+		if err := unix.Mount("", target, "", propFlags, ""); err != nil {
 			return &mountError{
 				op:     "remount",
 				target: target,
-				flags:  flags & pflags,
+				flags:  propFlags,
 				err:    err,
 			}
 		}
 	}
 
-	if oflags&broflags == broflags {
+	if flags&broflags == broflags {
 		// Remount the bind to apply read only.
-		if err := unix.Mount("", target, "", oflags|unix.MS_REMOUNT, ""); err != nil {
+		if err := unix.Mount("", target, "", flags|unix.MS_REMOUNT, ""); err != nil {
 			return &mountError{
 				op:     "remount-ro",
 				target: target,
-				flags:  oflags | unix.MS_REMOUNT,
+				flags:  flags | unix.MS_REMOUNT,
 				err:    err,
 			}
 		}

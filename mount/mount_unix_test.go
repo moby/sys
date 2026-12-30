@@ -24,7 +24,7 @@ func ensureUnmount(t *testing.T, mnt string) {
 func TestMountOptionsParsing(t *testing.T) {
 	options := "noatime,ro,noexec,size=10k"
 
-	flag, data := parseOptions(options)
+	flag, propFlag, data := parseOptions(options)
 
 	if data != "size=10k" {
 		t.Fatalf("Expected size=10 got %s", data)
@@ -34,6 +34,9 @@ func TestMountOptionsParsing(t *testing.T) {
 
 	if flag != expected {
 		t.Fatalf("Expected %d got %d", expected, flag)
+	}
+	if propFlag != 0 {
+		t.Fatalf("Expected no propagation flags, got %d", propFlag)
 	}
 }
 

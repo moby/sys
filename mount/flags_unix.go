@@ -7,43 +7,51 @@ import (
 	"strings"
 )
 
+type flagOp uint8
+
+const (
+	setFlag flagOp = iota
+	clearFlag
+	setPropagation
+)
+
 var flags = map[string]struct {
-	clear bool
-	flag  int
+	op   flagOp
+	flag int
 }{
-	"defaults":      {false, 0},
-	"ro":            {false, RDONLY},
-	"rw":            {true, RDONLY},
-	"suid":          {true, NOSUID},
-	"nosuid":        {false, NOSUID},
-	"dev":           {true, NODEV},
-	"nodev":         {false, NODEV},
-	"exec":          {true, NOEXEC},
-	"noexec":        {false, NOEXEC},
-	"sync":          {false, SYNCHRONOUS},
-	"async":         {true, SYNCHRONOUS},
-	"dirsync":       {false, DIRSYNC},
-	"remount":       {false, REMOUNT},
-	"mand":          {false, MANDLOCK},
-	"nomand":        {true, MANDLOCK},
-	"atime":         {true, NOATIME},
-	"noatime":       {false, NOATIME},
-	"diratime":      {true, NODIRATIME},
-	"nodiratime":    {false, NODIRATIME},
-	"bind":          {false, BIND},
-	"rbind":         {false, RBIND},
-	"unbindable":    {false, UNBINDABLE},
-	"runbindable":   {false, RUNBINDABLE},
-	"private":       {false, PRIVATE},
-	"rprivate":      {false, RPRIVATE},
-	"shared":        {false, SHARED},
-	"rshared":       {false, RSHARED},
-	"slave":         {false, SLAVE},
-	"rslave":        {false, RSLAVE},
-	"relatime":      {false, RELATIME},
-	"norelatime":    {true, RELATIME},
-	"strictatime":   {false, STRICTATIME},
-	"nostrictatime": {true, STRICTATIME},
+	"defaults":      {setFlag, 0},
+	"ro":            {setFlag, RDONLY},
+	"rw":            {clearFlag, RDONLY},
+	"suid":          {clearFlag, NOSUID},
+	"nosuid":        {setFlag, NOSUID},
+	"dev":           {clearFlag, NODEV},
+	"nodev":         {setFlag, NODEV},
+	"exec":          {clearFlag, NOEXEC},
+	"noexec":        {setFlag, NOEXEC},
+	"sync":          {setFlag, SYNCHRONOUS},
+	"async":         {clearFlag, SYNCHRONOUS},
+	"dirsync":       {setFlag, DIRSYNC},
+	"remount":       {setFlag, REMOUNT},
+	"mand":          {setFlag, MANDLOCK},
+	"nomand":        {clearFlag, MANDLOCK},
+	"atime":         {clearFlag, NOATIME},
+	"noatime":       {setFlag, NOATIME},
+	"diratime":      {clearFlag, NODIRATIME},
+	"nodiratime":    {setFlag, NODIRATIME},
+	"bind":          {setFlag, BIND},
+	"rbind":         {setFlag, RBIND},
+	"unbindable":    {setPropagation, UNBINDABLE},
+	"runbindable":   {setPropagation, RUNBINDABLE},
+	"private":       {setPropagation, PRIVATE},
+	"rprivate":      {setPropagation, RPRIVATE},
+	"shared":        {setPropagation, SHARED},
+	"rshared":       {setPropagation, RSHARED},
+	"slave":         {setPropagation, SLAVE},
+	"rslave":        {setPropagation, RSLAVE},
+	"relatime":      {setFlag, RELATIME},
+	"norelatime":    {clearFlag, RELATIME},
+	"strictatime":   {setFlag, STRICTATIME},
+	"nostrictatime": {clearFlag, STRICTATIME},
 }
 
 var validFlags = map[string]bool{
@@ -113,27 +121,31 @@ func MergeTmpfsOptions(options []string) ([]string, error) {
 	return newOptions, nil
 }
 
-// Parse fstab type mount options into mount() flags
-// and device specific data
-func parseOptions(options string) (int, string) {
-	var (
-		flag int
-		data []string
-	)
+// parseOptions parses fstab type mount options into mount() flags,
+// propagation flags, and device specific data.
+//
+// Keep propagation flags separate because MS_REC in the initial mount
+// call turns bind into rbind.
+func parseOptions(options string) (flag, propFlag int, data string) {
+	var dataOpts []string
 
 	for _, o := range strings.Split(options, ",") {
 		// If the option does not exist in the flags table or the flag
 		// is not supported on the platform,
 		// then it is a data value for a specific fs type
-		if f, exists := flags[o]; exists && f.flag != 0 {
-			if f.clear {
-				flag &= ^f.flag
-			} else {
-				flag |= f.flag
-			}
-		} else {
-			data = append(data, o)
+		f, exists := flags[o]
+		if !exists || f.flag == 0 {
+			dataOpts = append(dataOpts, o)
+			continue
+		}
+		switch f.op {
+		case setFlag:
+			flag |= f.flag
+		case clearFlag:
+			flag &^= f.flag
+		case setPropagation:
+			propFlag |= f.flag
 		}
 	}
-	return flag, strings.Join(data, ",")
+	return flag, propFlag, strings.Join(dataOpts, ",")
 }
